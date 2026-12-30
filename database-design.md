@@ -30,8 +30,16 @@ The daily journal lists dated `calendar_events` rows. Multiple rows may share an
 
 Timed activities require two times in increasing order on the same local date. Rust resolves them to UTC using the recording time zone and rejects nonexistent and ambiguous wall times. Their displayed times use that recording zone. Leaving both times blank creates a one-day all-day activity. The start and end indexes preserve the chronological model for future range queries. Client-generated UUIDs identify creation retries, and a retry updates the same record. An edit requires the record to exist.
 
+## Dashboard and productivity
+
+The dashboard reads a consistent SQLite snapshot. Group by the indexed activity date and category for the selected range, and return counts rather than exporting full activity rows for frontend aggregation. The daily journal preview and recent list are bounded. All-time completed and pending totals include records with future activity dates.
+
+The current day, Sunday-start week and calendar month use recorded local dates. Current periods stop at today, with the previous period limited to the same elapsed days where possible. Past periods compare their full ranges. Date windows use inclusive starts and exclusive ends in SQLite.
+
+Schema 3 adds goals and milestones. Marking milestones complete or reopening them updates the parent goal status in the same transaction. A goal without milestones can be completed manually. Milestone progress is the completed milestone count over the total number of milestones.
+
 ## Migrations and recovery
 
-Track the schema version in SQLite and apply numbered migrations transactionally. Capture a verified recovery backup before upgrading an existing profile. The schema 1 to schema 2 migration uses the SQLite Online Backup API and verifies the settings-only database before publishing the recovery file. Profiles that have attachment references will require a verified full-profile backup before an upgrade. Reject unsupported newer schema versions with a clear recovery path. On failure preserve the existing profile and report the failing version. Include each released schema as a migration test fixture. After restore, check integrity, foreign keys, and attachment references, and rebuild search if needed.
+Track the schema version in SQLite and apply numbered migrations transactionally. Capture a verified recovery backup before upgrading an existing profile. Upgrades from schemas 1 and 2 use the SQLite Online Backup API and verify the self-contained database before publishing the recovery file. Profiles that have attachment references will require a verified full-profile backup before an upgrade. Reject unsupported newer schema versions with a clear recovery path. On failure preserve the existing profile and report the failing version. Include each released schema as a migration test fixture. After restore, check integrity, foreign keys, and attachment references, and rebuild search if needed.
 
 See [architecture](architecture.md) and [storage and backup](storage-and-backup-design.md).

@@ -1,9 +1,15 @@
-import { ArrowRight, BookOpen, CalendarDays, History, Target } from "lucide-react";
-import { ButtonLink } from "../components/controls";
-import { ActivityPreviewList, CompletionLine, JournalPreview } from "../components/journalPreview";
+import { isTauri } from "@tauri-apps/api/core";
+import { ArrowRight, BookOpen, CalendarDays, History, Plus, Target } from "lucide-react";
+import { useState } from "react";
+import { Button, ButtonLink } from "../components/controls";
+import { GoalForm } from "../components/GoalForm";
+import { GoalProgress } from "../components/GoalProgress";
+import { ActivityPreviewList, CompletionLine } from "../components/journalPreview";
+import { ProductivityContent } from "../components/ProductivityContent";
 import { EmptyState, Panel } from "../components/surfaces";
-import { dayOrder, newestFirst, type JournalOverview } from "../lib/journalOverview";
-import { calendarMonth, formatDate, shiftDay } from "./calendar/dates";
+import { recorded, type DashboardOverview, type QueryResult } from "../lib/productivity";
+import { formatDate, shiftDay } from "./calendar/dates";
+import { PeriodExplorer, type ExplorerProps } from "./productivity/PeriodExplorer";
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "narrow", timeZone: "UTC" });
@@ -33,11 +39,13 @@ function DateTicket({ today }: { today: string }) {
   );
 }
 
-type Props = { today: string; result: JournalOverview; retry: () => void };
+type Props = ExplorerProps & { onAddActivity: () => void; onGoalSaved: () => void };
 
-export function Dashboard({ today, result, retry }: Props) {
-  const weekStart = shiftDay(today, -new Date(`${today}T00:00:00Z`).getUTCDay());
-  const monthStart = calendarMonth(today).start;
+export function Dashboard({ onAddActivity, onGoalSaved, ...explorer }: Props) {
+  const { today, result, latest, retry } = explorer;
+  const summary: QueryResult<DashboardOverview> = result.status === "loading" && latest ?
+    { status: "ready", data: latest } : result;
+  const [creating, setCreating] = useState(false);
 
   return (
     <div className="space-y-[clamp(1.75rem,3.6vw,3.6rem)]">
@@ -50,69 +58,95 @@ export function Dashboard({ today, result, retry }: Props) {
           <h1 id="workspace-heading" data-page-heading tabIndex={-1} className="page-title hero-title">
             <span className="sr-only">Dashboard: </span>Today’s <em className="block font-normal text-[#ecd0ae]">workspace.</em>
           </h1>
-          <ButtonLink href="#calendar" className="hero-cta mt-6">
-            Open calendar <ArrowRight aria-hidden="true" size={16} />
-          </ButtonLink>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button className="hero-cta" disabled={!isTauri()} onClick={onAddActivity}>
+              <Plus aria-hidden="true" size={16} /> Add activity
+            </Button>
+            <ButtonLink href="#calendar" className="hero-quiet">Open calendar</ButtonLink>
+            <Button className="hero-quiet" disabled={!isTauri() || creating} onClick={() => setCreating(true)}>Create goal</Button>
+          </div>
         </div>
         <DateTicket today={today} />
       </section>
 
-      <div className="editorial-columns">
-        <div className="min-w-0 space-y-8">
-          <section aria-labelledby="today-journal">
-            <div className="section-rule">
-              <h2 id="today-journal" className="section-title">Today’s journal</h2>
-              <a href="#calendar" className="ui-text-link">Daily journal <ArrowRight aria-hidden="true" size={14} /></a>
-            </div>
-            <div className="pt-4">
-              <JournalPreview result={result} retry={retry}>
-                {(entries) => {
-                  const day = entries.filter((entry) => entry.date === today).sort(dayOrder);
-                  return day.length ? <ActivityPreviewList entries={day} /> : (
-                    <EmptyState icon={BookOpen} title="No activities recorded today" description="Use the calendar to add an activity to your journal." />
-                  );
-                }}
-              </JournalPreview>
-            </div>
-          </section>
+      {creating && (
+        <GoalForm onCancel={() => setCreating(false)} onSaved={() => { setCreating(false); onGoalSaved(); }} />
+      )}
 
-          <section aria-labelledby="recent-activity">
-            <div className="section-rule">
-              <h2 id="recent-activity" className="section-title">Recent activity</h2>
-              <a href="#activity" className="ui-text-link">View history <ArrowRight aria-hidden="true" size={14} /></a>
-            </div>
-            <div className="pt-4">
-              {result.status === "ready" ? (
-                result.entries.length ? <ActivityPreviewList entries={[...result.entries].sort(newestFirst).slice(0, 4)} showDate /> :
-                  <EmptyState icon={History} title="No recent activity" />
-              ) : <p className="text-sm text-muted">Your saved journal activities appear here.</p>}
-            </div>
-          </section>
-        </div>
+      <ProductivityContent result={summary} retry={retry}>
+        {(data) => (
+            <div className="editorial-columns">
+              <div className="min-w-0 space-y-8">
+                <section aria-labelledby="today-journal">
+                  <div className="section-rule">
+                    <h2 id="today-journal" className="section-title">Today’s journal</h2>
+                    <a href="#calendar" className="ui-text-link">Daily journal <ArrowRight aria-hidden="true" size={14} /></a>
+                  </div>
+                  <dl className="grid grid-cols-3 gap-2 border-b border-rule py-4">
+                    <div><dt className="text-xs text-muted">Recorded today</dt><dd className="font-display text-4xl tabular-nums">{recorded(data.today)}</dd></div>
+                    <div><dt className="text-xs text-muted">Completed today</dt><dd className="font-display text-4xl tabular-nums">{data.today.completed}</dd></div>
+                    <div><dt className="text-xs text-muted">Pending today</dt><dd className="font-display text-4xl tabular-nums">{data.today.pending}</dd></div>
+                  </dl>
+                  <div className="pt-4">
+                    {data.todayActivities.length > 0 ? (
+                      <>
+                        <ActivityPreviewList entries={data.todayActivities} />
+                        {recorded(data.today) > data.todayActivities.length && (
+                          <a href="#calendar" className="ui-text-link mt-3">View all of today’s activities <ArrowRight aria-hidden="true" size={14} /></a>
+                        )}
+                      </>
+                    ) : <EmptyState icon={BookOpen} title="No activities recorded today" description="Add an activity to start today’s journal." />}
+                  </div>
+                </section>
 
-        <div className="min-w-0 space-y-7">
-          <Panel aria-labelledby="journal-progress" className="p-[clamp(1rem,2.5vw,1.75rem)]">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="journal-progress" className="section-title">Progress</h2>
-              <a href="#analytics" className="ui-text-link">Analytics <ArrowRight aria-hidden="true" size={14} /></a>
-            </div>
-            {result.status === "ready" ? (
-              <div className="mt-5 space-y-5">
-                <CompletionLine label="This week" entries={result.entries.filter((entry) => entry.date >= weekStart)} />
-                <CompletionLine label="This month" entries={result.entries.filter((entry) => entry.date >= monthStart)} />
+                <section aria-labelledby="recent-activity">
+                  <div className="section-rule">
+                    <h2 id="recent-activity" className="section-title">Recent activity</h2>
+                    <a href="#activity" className="ui-text-link">View history <ArrowRight aria-hidden="true" size={14} /></a>
+                  </div>
+                  <div className="pt-4">
+                    {data.recentActivities.length ? <ActivityPreviewList entries={data.recentActivities} showDate /> :
+                      <EmptyState icon={History} title="No recent activity" />}
+                  </div>
+                </section>
               </div>
-            ) : <p className="mt-4 text-sm leading-relaxed text-muted">Weekly and monthly completion comes from your saved journal activities.</p>}
-          </Panel>
 
-          <section aria-labelledby="goal-progress">
-            <div className="section-rule">
-              <h2 id="goal-progress" className="section-title">Goals & habits</h2>
-              <a href="#goals" className="ui-text-link">View goals <ArrowRight aria-hidden="true" size={14} /></a>
+              <div className="min-w-0 space-y-7">
+                <Panel aria-labelledby="journal-progress" className="p-[clamp(1rem,2.5vw,1.75rem)]">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 id="journal-progress" className="section-title">Progress</h2>
+                    <a href="#analytics" className="ui-text-link">Analytics <ArrowRight aria-hidden="true" size={14} /></a>
+                  </div>
+                  <div className="my-5 space-y-4">
+                    <CompletionLine label="Today" counts={data.today} />
+                    <CompletionLine label="This week" counts={data.thisWeek} />
+                    <CompletionLine label="This month" counts={data.thisMonth} />
+                  </div>
+                  <div className="border-t border-rule pt-3">
+                    <h3 className="text-sm font-semibold">All-time totals</h3>
+                    <dl className="mt-2 grid grid-cols-2 gap-2 text-sm tabular-nums">
+                      <div><dt className="text-muted">Completed</dt><dd className="text-lg font-semibold">{data.allTime.completed}</dd></div>
+                      <div><dt className="text-muted">Pending</dt><dd className="text-lg font-semibold">{data.allTime.pending}</dd></div>
+                    </dl>
+                  </div>
+                </Panel>
+
+                <section aria-labelledby="goal-progress">
+                  <div className="section-rule">
+                    <h2 id="goal-progress" className="section-title">Goal progress</h2>
+                    <a href="#goals" className="ui-text-link">View goals <ArrowRight aria-hidden="true" size={14} /></a>
+                  </div>
+                  {data.goals.length > 0 ? (
+                    <ul className="divide-y divide-rule">
+                      {data.goals.map((goal) => <li key={goal.id} className="py-3"><GoalProgress goal={goal} /></li>)}
+                    </ul>
+                  ) : <EmptyState icon={Target} title="No goals to track" />}
+                </section>
+              </div>
             </div>
-            <EmptyState icon={Target} title="No goals or habits to track" />
-          </section>
-        </div>
-      </div>
+        )}
+      </ProductivityContent>
+      <PeriodExplorer {...explorer} showStatus={summary.status === "ready"} />
     </div>
   );
 }

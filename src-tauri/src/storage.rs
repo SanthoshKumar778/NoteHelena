@@ -14,6 +14,7 @@ use uuid::Uuid;
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_settings.sql"),
     include_str!("../migrations/002_calendar_events.sql"),
+    include_str!("../migrations/003_goals.sql"),
 ];
 
 type StorageResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -133,14 +134,14 @@ fn migrate(connection: &mut Connection, backups: &Path) -> StorageResult<()> {
         return Ok(());
     }
     if current > 0 {
-        // Schema 1 stores only settings. Schemas containing attachment references
-        // require a full verified profile backup before a later upgrade.
-        if current != 1 {
+        // The first two schemas contain no attachment references. A later
+        // schema with attachment references needs a full profile backup.
+        if current > 2 {
             return Err(
                 "A verified profile backup is required before upgrading this schema".into(),
             );
         }
-        backup_settings_database(connection, backups)?;
+        backup_before_migration(connection, backups, current)?;
     }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let locked_version: usize =
@@ -159,14 +160,18 @@ fn migrate(connection: &mut Connection, backups: &Path) -> StorageResult<()> {
     Ok(())
 }
 
-fn backup_settings_database(source: &Connection, backups: &Path) -> StorageResult<()> {
+fn backup_before_migration(
+    source: &Connection,
+    backups: &Path,
+    source_version: usize,
+) -> StorageResult<()> {
     let file = tempfile::NamedTempFile::new_in(backups)?;
     let mut destination =
         Connection::open_with_flags(file.path(), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     {
         let backup = Backup::new(source, &mut destination)?;
         if !matches!(backup.step(-1)?, StepResult::Done) {
-            return Err("The settings database is busy. Retry the schema upgrade.".into());
+            return Err("The database is busy. Retry the schema upgrade.".into());
         }
     }
     // Publish a self-contained database with no external WAL sidecar.
@@ -177,12 +182,16 @@ fn backup_settings_database(source: &Connection, backups: &Path) -> StorageResul
     let foreign_key_error = destination
         .prepare("PRAGMA foreign_key_check")?
         .exists([])?;
-    if integrity != "ok" || version != 1 || foreign_key_error {
-        return Err("The settings recovery backup failed verification".into());
+    if integrity != "ok" || version != source_version || foreign_key_error {
+        return Err("The recovery backup failed verification".into());
     }
     destination.close().map_err(|(_, error)| error)?;
     file.as_file().sync_all()?;
-    file.persist_noclobber(backups.join(format!("pre-schema-2-{}.sqlite3", Uuid::new_v4())))?;
+    file.persist_noclobber(backups.join(format!(
+        "pre-schema-{}-{}.sqlite3",
+        source_version + 1,
+        Uuid::new_v4()
+    )))?;
     Ok(())
 }
 
@@ -201,7 +210,7 @@ mod tests {
         assert!(root.path().join("backups").is_dir());
         assert!(root.path().join("exports").is_dir());
         assert!(profile.join("notehelena.sqlite3").is_file());
-        assert_eq!(storage.schema_version().unwrap(), 2);
+        assert_eq!(storage.schema_version().unwrap(), 3);
         for (pragma, expected) in [("foreign_keys", 1), ("synchronous", 2)] {
             let value: i32 = storage
                 .connection
@@ -241,7 +250,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(data, "42");
-        assert_eq!(reopened.schema_version().unwrap(), 2);
+        assert_eq!(reopened.schema_version().unwrap(), 3);
     }
 
     #[test]
@@ -263,7 +272,7 @@ mod tests {
         drop(old);
 
         let storage = Storage::open(root.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 2);
+        assert_eq!(storage.schema_version().unwrap(), 3);
         let backups = root.path().join("backups");
         let backup = fs::read_dir(&backups)
             .unwrap()
@@ -290,6 +299,54 @@ mod tests {
         storage.close().unwrap();
         Storage::open(root.path()).unwrap().close().unwrap();
         assert_eq!(fs::read_dir(backups).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn v2_profile_preserves_journal_records_and_backs_up_before_goal_migration() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4().to_string();
+        let profile = root.path().join("profiles").join(&id);
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(root.path().join("active-profile"), id).unwrap();
+        let old = Connection::open(profile.join("notehelena.sqlite3")).unwrap();
+        for sql in &MIGRATIONS[..2] {
+            old.execute_batch(sql).unwrap();
+        }
+        old.pragma_update(None, "user_version", 2).unwrap();
+        old.execute("INSERT INTO calendar_events (id, title, description, activity_date, category, completed, start_date, end_date, created_at, updated_at)
+            VALUES ('fixture', 'Previous entry', '', '2024-02-29', '', 1, '2024-02-29', '2024-03-01', 1, 1)", []).unwrap();
+        drop(old);
+        let storage = Storage::open(root.path()).unwrap();
+        assert_eq!(storage.schema_version().unwrap(), 3);
+        assert_eq!(
+            storage
+                .list_activities("2024-02-29", "2024-03-01")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(storage.list_goals().unwrap().is_empty());
+        let backup = fs::read_dir(root.path().join("backups"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert!(backup
+            .file_name()
+            .to_string_lossy()
+            .starts_with("pre-schema-3-"));
+        let connection =
+            Connection::open_with_flags(backup.path(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let title: String = connection
+            .query_row("SELECT title FROM calendar_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(title, "Previous entry");
+        assert_eq!(
+            connection
+                .pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
+                .unwrap(),
+            2
+        );
     }
 
     #[test]

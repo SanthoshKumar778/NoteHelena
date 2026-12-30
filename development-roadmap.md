@@ -8,8 +8,8 @@ Each phase ends with its exit check and an update to [CHECKPOINT.md](CHECKPOINT.
 | 1. Foundation | Scaffold Tauri 2, React, TypeScript, Tailwind and Vite. Add typed IPC, offline assets, local profile, SQLite migrations, and the initial desktop window. | Production frontend builds, desktop shell starts, and a real SQLite test record survives reopen |
 | 2. UI design system and application shell | Light and dark themes, reusable controls, responsive sidebar, native window integration, and dashboard empty states | Frontend and desktop builds pass, navigation and preferences work, and the layout scrolls at supported window sizes |
 | 3. Calendar and daily activities | Monthly calendar, daily journal activity CRUD, date counts, and debounced autosave | Activity edits and calendar counts survive restart and failed writes remain recoverable |
-| 4. Goals and habits | Milestones, schedule revisions, and habit check-ins | Real persistence and date-boundary tests pass |
-| 5. Dashboard, activity and reports | Overview, activity history, FTS search, and Recharts analytics | Summaries reconcile with source rows and search follows create, update, and delete |
+| 4. Dashboard and productivity overview | SQLite aggregates, period comparisons, category charts, quick actions, and goal creation and progress | Aggregates reconcile with journal rows after CRUD, goals persist, and charts remain usable at supported window sizes |
+| 5. Habits, activity and reports | Habit schedules and check-ins, activity audit, FTS search, and remaining reports | Habits persist across date boundaries and history and search follow create, update, and delete |
 | 6. Storage and recovery | Attachment import and cleanup, settings, manual and automatic backups, and restore | Interrupted attachment imports recover and verified archive round-trip and recovery tests pass |
 | 7. Windows release | Offline installer, WebView2 provisioning, upgrades, accessibility, and offline acceptance | Windows release acceptance passes with networking disabled |
 

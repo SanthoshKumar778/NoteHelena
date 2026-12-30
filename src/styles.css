@@ -31,6 +31,13 @@
   --latte: #e0cbb4;
   --beige: #eee2d0;
   --ivory: #f9f0e3;
+  --chart-1: #87492f;
+  --chart-2: #b48864;
+  --chart-3: #57352a;
+  --chart-4: #cd9f69;
+  --chart-5: #775b48;
+  --chart-6: #aa673c;
+  --chart-7: #a58479;
   --canvas: #ebdecd;
   --surface: #f6ecde;
   --raised: #fbf3e8;
@@ -57,6 +64,13 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --chart-1: #e4ab7c;
+  --chart-2: #9e6b53;
+  --chart-3: #f0cda2;
+  --chart-4: #bc7551;
+  --chart-5: #ad9b8d;
+  --chart-6: #d29757;
+  --chart-7: #866b5c;
   --canvas: #241812;
   --surface: #38271f;
   --raised: #423024;
@@ -450,7 +464,7 @@
     padding-inline: 1rem;
   }
 
-  a.hero-cta:hover {
+  a.hero-cta:hover, button.hero-cta:hover:enabled {
     background-color: #fff0db;
     border-color: #fff0db;
   }
@@ -609,29 +623,42 @@
   .progress-meter::-webkit-progress-value { background: var(--accent); }
   .progress-meter::-moz-progress-bar { background: var(--accent); }
 
-  .spark-column {
-    position: relative;
-    display: grid;
-    place-items: center;
-    min-width: 0;
-  }
-
-  .spark-meter {
-    width: 0.5rem;
-    height: 5.75rem;
-    writing-mode: vertical-lr;
-    direction: rtl;
-  }
-
   .chart-stage {
     background: linear-gradient(135deg, var(--raised), var(--surface));
   }
 
-  .chart-plot {
-    background: repeating-linear-gradient(
-      to top, transparent 0 1.4rem, var(--rule) 1.4rem calc(1.4rem + 1px)
-    );
-    background-clip: content-box;
+  .chart-details summary {
+    list-style: none;
+  }
+
+  .chart-details summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .chart-details summary::before {
+    display: inline-block;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin: 0 0.6rem 0.1rem 0.15rem;
+    border-inline-end: 1px solid currentColor;
+    border-block-end: 1px solid currentColor;
+    transform: rotate(-45deg);
+    content: "";
+  }
+
+  .chart-details[open] summary::before {
+    transform: rotate(45deg);
+  }
+
+  .hero-quiet {
+    color: #f9ebda;
+    background: #2a190e99;
+    border-color: #ecd0ae66;
+  }
+
+  .hero-quiet:hover:enabled, a.hero-quiet:hover {
+    color: #fff1df;
+    background: #5c3b2ce6;
   }
 
   .preference-tile {

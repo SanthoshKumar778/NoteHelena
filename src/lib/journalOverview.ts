@@ -34,7 +34,3 @@ export function dayOrder(a: Activity, b: Activity) {
 export function newestFirst(a: Activity, b: Activity) {
   return b.date.localeCompare(a.date) || dayOrder(a, b);
 }
-
-export function countCompleted(entries: readonly Activity[]) {
-  return entries.filter((entry) => entry.completed).length;
-}

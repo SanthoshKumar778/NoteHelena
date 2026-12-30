@@ -9,8 +9,8 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 2. UI design system and application shell | 100% | Shared controls and themes, six destinations, native title updates, responsive dashboard empty states, and verification | Approved |
 | 3. Calendar and daily activities | 100% | Calendar navigation, local activity CRUD, date counts, autosave, migration and verification | Approval before Phase 4 |
 | Editorial redesign after Phase 3 | 100% | Coffee palette, offline assets, top navigation, all route layouts, responsive and native verification | Approval before Phase 4 |
-| 4. Goals and habits | 0% | None | Milestones, habit schedules, and completions |
-| 5. Dashboard, activity and reports | 0% | None | Dashboard, activity, FTS search, and analytics |
+| 4. Dashboard and productivity overview | 100% | SQLite-backed summaries, interactive period and category charts, quick actions, and goal creation and progress | Approval before Phase 5 |
+| 5. Habits, activity and reports | 0% | None | Habit schedules and check-ins, activity audit, FTS search, and remaining reports |
 | 6. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
 | 7. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
 
@@ -59,5 +59,14 @@ Percentages measure completion against each phase's scope and exit check in the 
 - The TypeScript/Vite production build, Linux Rust desktop build, formatting check, and all eight SQLite tests passed. Chromium verified every route at 580×420, 768×510, 820×600, 1180×800 and 1920×1080 in both themes and both navigation densities. It also checked routing history, keyboard focus, scrolling, locally bundled assets, preference persistence, and reduced motion. The main text, accent and error token pairs met 4.5:1 in a color contrast calculation.
 - Linux Tauri/WebKit regression checks used a disposable local profile. They covered migration, journal CRUD, date counts, autosave across routes, retry after a database write error, native-close protection, restart persistence, and real journal records in the new dashboard, chart, and timeline. The Cloud run used the existing workspace-local WebKitGTK setup. Native Windows, WebView2, display scaling, and assistive technology remain unverified.
 - The redesign commit containing this record captures the verified tree. The starting commit was `fa0ba7bf22cd9fa51e2ba2ee5fdd6baf51d814d7`.
+
+## Phase 4 record
+
+- Replaced frontend dashboard arithmetic with Rust and SQLite aggregates through a scoped Tauri command. The dashboard shows today's activity and status, all-time completed and pending totals, week and month completion, recent dated records, and persisted goals. Journal writes refresh the dashboard after commit.
+- Added shared Recharts views for daily, weekly, and monthly comparisons and category distribution. The range controls navigate back and forward with a reset to the current period. Tooltips and a text data table expose exact counts. Empty, loading, and retry states keep unavailable data distinct from zero counts.
+- Added dashboard actions for today's activity editor, the calendar, and goal creation. Goals and optional milestones use schema 3. Completing milestones updates goal progress, and goals without milestones support manual completion. Migration from earlier schemas takes a verified SQLite database backup.
+- The TypeScript/Vite production build, Linux Rust desktop build, Rust formatting check, and 14 SQLite tests passed. New tests cover real aggregates, leap dates and year boundaries, mutation refresh, validation and database failure, goal persistence and milestone ownership, and recovery backup of a schema-2 profile.
+- Native Linux Tauri/WebKit testing used a disposable profile to verify empty and recovery states, quick actions, goal progress, journal CRUD and autosave, dashboard refresh, Recharts tooltips, range navigation, restart and database integrity. Chromium checked the layout at five desktop viewport sizes in both themes. Native Windows/WebView2 and assistive-technology checks remain pending.
+- The Phase 4 commit containing this record captures the verified tree. The starting commit was `7635979e098ac0a577696645466f43a0b9006773`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.

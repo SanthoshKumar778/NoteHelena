@@ -1,4 +1,4 @@
-use crate::storage::Storage;
+use crate::{local_date::parse_local_date, storage::Storage};
 use chrono::{DateTime, Datelike, LocalResult, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, OptionalExtension, Row};
@@ -48,10 +48,10 @@ impl From<rusqlite::Error> for JournalError {
     }
 }
 
-const FIELDS: &str =
+pub(crate) const FIELDS: &str =
     "id, title, description, activity_date, category, start_at, end_at, time_zone, completed, created_at, updated_at";
 
-fn read_activity(row: &Row<'_>) -> rusqlite::Result<Activity> {
+pub(crate) fn read_activity(row: &Row<'_>) -> rusqlite::Result<Activity> {
     let zone: Option<String> = row.get(7)?;
     let time_label = |column| -> rusqlite::Result<String> {
         let Some(ms) = row.get::<_, Option<i64>>(column)? else {
@@ -83,14 +83,7 @@ fn read_activity(row: &Row<'_>) -> rusqlite::Result<Activity> {
 }
 
 fn date(value: &str) -> Result<NaiveDate, JournalError> {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .ok()
-        .filter(|date| {
-            value.len() == 10
-                && &date.format("%Y-%m-%d").to_string() == value
-                && (1..=9999).contains(&date.year())
-        })
-        .ok_or(JournalError::Invalid("Use a valid activity date."))
+    parse_local_date(value).ok_or(JournalError::Invalid("Use a valid activity date."))
 }
 
 fn time(value: &str) -> Result<NaiveTime, JournalError> {

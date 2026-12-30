@@ -12,10 +12,11 @@ import { MonthView } from "./MonthView";
 import { useActivityDraft } from "./useActivityDraft";
 import { useMonthActivities } from "./useMonthActivities";
 
-export function CalendarPage({ active, onChange }: { active: boolean; onChange: () => void }) {
+export function CalendarPage({ active, addRequest, onChange }: { active: boolean; addRequest: number; onChange: () => void }) {
   const [selected, setSelected] = useState(todayKey);
   const [working, setWorking] = useState(false);
   const transition = useRef(false);
+  const handledAddRequest = useRef(0);
   const [deleteId, setDeleteId] = useState<string>();
   const [operationError, setOperationError] = useState<string>();
   const month = calendarMonth(selected);
@@ -26,7 +27,7 @@ export function CalendarPage({ active, onChange }: { active: boolean; onChange: 
     onChange();
   }, [onChange, patch]);
   const journal = useActivityDraft(onCommit);
-  const { draft, dirty, saving, flush } = journal;
+  const { draft, dirty, saving, flush, begin } = journal;
 
   const { entries, counts } = useMemo(() => {
     const counts = new Map<string, number>();
@@ -58,7 +59,7 @@ export function CalendarPage({ active, onChange }: { active: boolean; onChange: 
     return () => { disposed = true; unlisten?.(); };
   }, [available, flush]);
 
-  async function afterSave(action: () => void | Promise<void>) {
+  const afterSave = useCallback(async (action: () => void | Promise<void>) => {
     if (transition.current) return;
     transition.current = true;
     setWorking(true);
@@ -71,7 +72,18 @@ export function CalendarPage({ active, onChange }: { active: boolean; onChange: 
       transition.current = false;
       setWorking(false);
     }
-  }
+  }, [flush]);
+
+  useEffect(() => {
+    if (!active || !available || working || handledAddRequest.current === addRequest) return;
+    handledAddRequest.current = addRequest;
+    void afterSave(() => {
+      const today = todayKey();
+      setDeleteId(undefined);
+      setSelected(today);
+      begin(today);
+    });
+  }, [active, addRequest, afterSave, available, begin, working]);
 
   function select(date: string) {
     if (date === selected) return;

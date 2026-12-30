@@ -72,7 +72,7 @@ export function useActivityDraft(onCommit: (activity: Activity) => void) {
     return () => window.clearTimeout(timer);
   }, [draft, dirty, save, saving]);
 
-  function begin(date: string, existing?: Activity) {
+  const begin = useCallback((date: string, existing?: Activity) => {
     const input: ActivityInput = existing ? {
       id: existing.id, title: existing.title, description: existing.description, date: existing.date,
       category: existing.category, startTime: existing.startTime, endTime: existing.endTime,
@@ -82,7 +82,7 @@ export function useActivityDraft(onCommit: (activity: Activity) => void) {
       startTime: "", endTime: "", timeZone: zone(), completed: false,
     };
     set({ input, committed: input, isNew: !existing });
-  }
+  }, [set]);
 
   function change(patch: Partial<ActivityInput>) {
     if (latest.current) set({

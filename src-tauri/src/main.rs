@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use notehelena::{
+    dashboard::{DashboardOverview, Grain},
+    goals::{Goal, GoalInput},
     journal::{Activity, ActivityInput, JournalError},
+    productivity_error::ProductivityError,
     storage::Storage,
 };
 use serde::Serialize;
@@ -69,9 +72,9 @@ impl From<JournalError> for CommandError {
     }
 }
 
-async fn journal_operation<T: Send + 'static>(
+async fn storage_operation<T: Send + 'static, E: Into<CommandError>>(
     app: AppHandle,
-    operation: impl FnOnce(&mut Storage) -> Result<T, JournalError> + Send + 'static,
+    operation: impl FnOnce(&mut Storage) -> Result<T, E> + Send + 'static,
 ) -> Result<T, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Mutex<Option<Storage>>>();
@@ -81,11 +84,11 @@ async fn journal_operation<T: Send + 'static>(
         let storage = guard
             .as_mut()
             .ok_or_else(CommandError::storage_unavailable)?;
-        operation(storage).map_err(CommandError::from)
+        operation(storage).map_err(Into::into)
     })
     .await
     .map_err(|error| {
-        log::error!("Journal worker failed: {error}");
+        log::error!("Database worker failed: {error}");
         CommandError::storage_unavailable()
     })?
 }
@@ -96,7 +99,7 @@ async fn list_activities(
     start: String,
     end: String,
 ) -> Result<Vec<Activity>, CommandError> {
-    journal_operation(app, move |storage| storage.list_activities(&start, &end)).await
+    storage_operation(app, move |storage| storage.list_activities(&start, &end)).await
 }
 
 #[tauri::command]
@@ -105,12 +108,70 @@ async fn save_activity(
     input: ActivityInput,
     create: bool,
 ) -> Result<Activity, CommandError> {
-    journal_operation(app, move |storage| storage.save_activity(input, create)).await
+    storage_operation(app, move |storage| storage.save_activity(input, create)).await
 }
 
 #[tauri::command]
 async fn delete_activity(app: AppHandle, id: String) -> Result<(), CommandError> {
-    journal_operation(app, move |storage| storage.delete_activity(&id)).await
+    storage_operation(app, move |storage| storage.delete_activity(&id)).await
+}
+
+impl From<ProductivityError> for CommandError {
+    fn from(error: ProductivityError) -> Self {
+        match error {
+            ProductivityError::Invalid(message) => Self {
+                code: "invalid_productivity_input",
+                message,
+            },
+            ProductivityError::Missing(message) => Self {
+                code: "productivity_record_missing",
+                message,
+            },
+            ProductivityError::Database(error) => {
+                log::error!("Productivity database operation failed: {error}");
+                Self {
+                    code: "productivity_database_error",
+                    message: "Could not access your productivity data. Try again.",
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn get_dashboard_overview(
+    app: AppHandle,
+    today: String,
+    anchor: String,
+    grain: Grain,
+) -> Result<DashboardOverview, CommandError> {
+    storage_operation(app, move |storage| {
+        storage.dashboard_overview(&today, &anchor, grain)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_goals(app: AppHandle) -> Result<Vec<Goal>, CommandError> {
+    storage_operation(app, |storage| storage.list_goals()).await
+}
+
+#[tauri::command]
+async fn create_goal(app: AppHandle, input: GoalInput) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| storage.create_goal(input)).await
+}
+
+#[tauri::command]
+async fn set_goal_progress(
+    app: AppHandle,
+    goal_id: String,
+    milestone_id: Option<String>,
+    completed: bool,
+) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| {
+        storage.set_goal_progress(&goal_id, milestone_id.as_deref(), completed)
+    })
+    .await
 }
 
 fn main() {
@@ -148,7 +209,11 @@ fn main() {
             storage_status,
             list_activities,
             save_activity,
-            delete_activity
+            delete_activity,
+            get_dashboard_overview,
+            list_goals,
+            create_goal,
+            set_goal_progress
         ])
         .build(tauri::generate_context!())
         .expect("Unable to start the NoteHelena desktop shell")

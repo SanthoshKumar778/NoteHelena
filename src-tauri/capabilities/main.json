@@ -1,6 +1,6 @@
 {
   "identifier": "main-storage",
-  "description": "Permit local journal operations, storage readiness, and native window lifecycle in the main window.",
+  "description": "Permit local journal, productivity and goal operations, storage readiness, and native window lifecycle in the main window.",
   "windows": [
     "main"
   ],
@@ -9,6 +9,10 @@
     "allow-list-activities",
     "allow-save-activity",
     "allow-delete-activity",
+    "allow-get-dashboard-overview",
+    "allow-list-goals",
+    "allow-create-goal",
+    "allow-set-goal-progress",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy",
