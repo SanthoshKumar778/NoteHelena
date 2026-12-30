@@ -9,16 +9,23 @@ export type DayCounts = { date: string; counts: Counts };
 export type Period = { start: string; lastDay: string; counts: Counts; days: DayCounts[] };
 export type CategoryCounts = { category: string; counts: Counts };
 export type Milestone = { id: string; label: string; completed: boolean };
+export const goalStatuses = { not_started: "Not Started", in_progress: "In Progress", completed: "Completed", archived: "Archived" } as const;
+export type GoalStatus = keyof typeof goalStatuses;
 export type Goal = {
   id: string;
   title: string;
   description: string;
   targetDate: string | null;
+  startDate: string;
+  category: string;
+  status: GoalStatus;
+  progress: number;
+  timing: "overdue" | "upcoming" | null;
   completed: boolean;
   milestones: Milestone[];
 };
 
-export type GoalInput = Omit<Goal, "completed" | "milestones"> & { milestones: string[] };
+export type GoalInput = Omit<Goal, "completed" | "milestones" | "status" | "progress" | "timing"> & { milestones: string[] };
 
 export type DashboardOverview = {
   today: Counts;
@@ -60,6 +67,18 @@ export function createGoal(input: GoalInput) {
 
 export function setGoalProgress(goalId: string, milestoneId: string | null, completed: boolean) {
   return productivityCommand<void>("set_goal_progress", { goalId, milestoneId, completed });
+}
+
+export function updateGoal(input: Omit<Goal, "completed" | "milestones" | "timing">) {
+  return productivityCommand<void>("update_goal", { input });
+}
+
+export function deleteGoal(id: string) {
+  return productivityCommand<void>("delete_goal", { id });
+}
+
+export function goalAchievements(id: string) {
+  return productivityCommand<number[]>("goal_achievements", { id });
 }
 
 export function useProductivityQuery<T>(load: () => Promise<T>, active: boolean, revision: number) {

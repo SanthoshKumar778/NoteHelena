@@ -2,12 +2,12 @@
 
 | Field | Current state |
 | --- | --- |
-| Current phase | Phase 5 Analytics and Reports complete. Awaiting approval for Phase 6. |
-| Completed modules | Desktop and storage foundations, coffee-inspired design system, calendar and daily journal, productivity dashboard, goal tracking, analytics and CSV reports. |
-| Implementation status | Analytics supports daily, weekly, monthly, yearly, and custom ranges. Rust provides activity and category totals, completion rates, active days and streaks, weekday patterns, peak days, and goal achievements. Recharts displays comparisons and trends. CSV export saves a dated file to the local exports folder. |
-| Important decisions | Reports reuse the dashboard’s indexed activity-date queries and schema 3. Selected dates are inclusive in the UI and use half-open ranges in SQLite. Goal achievements are based on completion timestamps for goals currently marked complete. |
-| Known issues and limits | Native Windows/WebView2, Windows display scaling, and native assistive technology remain unverified. Complete historical goal events are unavailable when a goal is reopened. Habit schedules and check-ins, audit history, full-text search, standalone journal text, and attachments remain future work. |
-| Next task | After approval, begin Phase 6 storage and recovery. |
-| Last verified commit | The Phase 5 commit containing this checkpoint records the verified tree. The Phase 4 baseline was `f1fe5a04fd5cff06847060307f07f3091ca91c96`. |
+| Current phase | Phase 6 Goals and Habits complete. Awaiting approval for Phase 7. |
+| Completed modules | Desktop and storage foundations, design system, calendar and daily journal, dashboard, analytics and CSV reports, goals and habits. |
+| Implementation status | Goals support editing, status, manual or milestone progress, deadline indicators, and completion history. Habits support schedules, pause and resume, dated corrections, and streaks. Dashboard shows active goals and quick completion for today's scheduled habits. |
+| Important decisions | Schema 4 preserves existing goals and milestones with a verified pre-upgrade backup. Habit schedule revisions preserve earlier dates. Each habit has at most one log per local date. Goal completion events survive reopening and archiving. |
+| Known issues and limits | Native Windows/WebView2, Windows display scaling and assistive technology remain unverified. Goal history before schema 4 can recover only the completion of goals already marked complete. Audit history, search, standalone journal text and attachments remain future work. |
+| Next task | After approval, begin Phase 7 storage and recovery. |
+| Last verified commit | The Phase 6 commit containing this checkpoint records the verified tree. The Phase 5 baseline was `f7a80c4b46989b5a30575f5fa78b43582bb43045`. |
 
 Update this file at every phase close with the implemented modules, verification evidence, open issues, next task, and verified commit. See [development progress](DEVELOPMENT_PROGRESS.md) for phase history.

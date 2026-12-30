@@ -23,7 +23,7 @@ Use a single app instance and a Rust profile-operation gate. Ordinary writes are
 | Dashboard | Today's journal status, calendar agenda, active goals, and habits due, derived from the other modules |
 | Calendar and Daily Journal | Local-date journal entries, all-day and timed events, and journal attachments |
 | Analytics and Reports | Date-range summaries and chart-ready aggregates over committed data |
-| Goals and Habits | Goal milestones and daily habit schedules and completions |
+| Goals and Habits | Goal lifecycle, milestones and recorded achievements, plus versioned habit schedules, daily logs and streaks |
 | Activity History and Search | Local activity events and full-text search across journals, calendar events, and goal and habit text |
 | Storage and Settings | User preferences, storage health, backup scheduling, manual backup, and restore |
 
@@ -34,3 +34,5 @@ Dashboard and reports query Rust services for projections. SQLite remains the so
 Keep the existing checkout and README. Put the Vite app at the repository root, with feature screens under `src/features/`, shared UI under `src/components/`, and typed IPC clients under `src/lib/`. Put Rust application services, persistence, and Tauri commands under `src-tauri/src/`, with versioned migrations under `src-tauri/migrations/`.
 
 See [database design](database-design.md), [storage and backup](storage-and-backup-design.md), [UI guidelines](ui-design-guidelines.md), [testing strategy](testing-strategy.md), and [roadmap](development-roadmap.md).
+
+Goals and Habits mutations go through scoped Rust commands. The dashboard reloads the relevant local view after each successful goal or habit write. Analytics consumes recorded goal achievements, including goals later reopened or archived.

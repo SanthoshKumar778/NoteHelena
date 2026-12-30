@@ -159,7 +159,7 @@ fn preset_periods_adjust_at_new_year_and_compare_elapsed_days() {
 }
 
 #[test]
-fn goal_achievements_use_local_completion_dates_and_current_status() {
+fn goal_achievements_use_local_completion_dates_and_survive_reopening() {
     let root = tempfile::tempdir().unwrap();
     let mut storage = Storage::open(root.path()).unwrap();
     let goal = Uuid::new_v4().to_string();
@@ -169,6 +169,8 @@ fn goal_achievements_use_local_completion_dates_and_current_status() {
             title: "Complete a review".into(),
             description: String::new(),
             target_date: None,
+            start_date: None,
+            category: String::new(),
             milestones: vec!["Draft".into()],
         })
         .unwrap();
@@ -183,8 +185,8 @@ fn goal_achievements_use_local_completion_dates_and_current_status() {
     storage
         .connection
         .execute(
-            "UPDATE goal_milestones SET completed_at = ?1 WHERE id = ?2",
-            rusqlite::params![timestamp, milestone],
+            "UPDATE goal_achievements SET occurred_at = ?1 WHERE goal_id = ?2",
+            rusqlite::params![timestamp, goal],
         )
         .unwrap();
 
@@ -205,7 +207,7 @@ fn goal_achievements_use_local_completion_dates_and_current_status() {
     request.time_zone = "America/Vancouver".into();
     assert_eq!(
         storage.activity_report(&request).unwrap().completed_goals,
-        0
+        1
     );
 }
 

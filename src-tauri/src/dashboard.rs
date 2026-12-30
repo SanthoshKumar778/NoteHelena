@@ -252,7 +252,7 @@ impl Storage {
             categories: category_counts(&connection, current)?,
             today_activities,
             recent_activities,
-            goals: load_goals(&connection, 5)?,
+            goals: load_goals(&connection, 5, today_date, true)?,
         };
         connection.commit()?;
         Ok(result)

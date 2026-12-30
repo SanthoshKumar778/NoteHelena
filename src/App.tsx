@@ -26,6 +26,8 @@ export default function App() {
   const [journalRevision, setJournalRevision] = useState(0);
   const onJournalChange = useCallback(() => setJournalRevision((revision) => revision + 1), []);
   const [goalRevision, setGoalRevision] = useState(0);
+  const [habitRevision, setHabitRevision] = useState(0);
+  const onHabitChange = () => setHabitRevision((revision) => revision + 1);
   const onGoalChange = () => setGoalRevision((revision) => revision + 1);
   const [activityRequest, setActivityRequest] = useState(0);
   const [chosenDate, setAnchor] = useState<string | null>(null);
@@ -81,10 +83,10 @@ export default function App() {
         <p role="alert" className="inline-alert mb-4">{storage.message}</p>
       )}
       {visitedCalendar && <CalendarPage active={page.id === "calendar"} addRequest={activityRequest} onChange={onJournalChange} />}
-      {page.id === "dashboard" && <Dashboard {...explorer} onAddActivity={addTodayActivity} onGoalSaved={onGoalChange} />}
+      {page.id === "dashboard" && <Dashboard {...explorer} onAddActivity={addTodayActivity} onGoalSaved={onGoalChange} habitRevision={habitRevision} onHabitChange={onHabitChange} />}
       {page.id === "analytics" && <Analytics today={today} revision={journalRevision + goalRevision} />}
       {page.id === "activity" && <ActivityHistory today={today} {...history} />}
-      {page.id === "goals" && <Goals revision={goalRevision} onChange={onGoalChange} />}
+      {page.id === "goals" && <Goals today={today} revision={goalRevision} onChange={onGoalChange} habitRevision={habitRevision} onHabitChange={onHabitChange} />}
       {page.id === "settings" && <Settings theme={theme} setTheme={setTheme} storage={storage} />}
     </AppShell>
   );

@@ -1,68 +1,58 @@
-import { useRef, useState, type FormEvent } from "react";
-import { createGoal } from "../lib/productivity";
+import { useState, type FormEvent } from "react";
+import { createGoal, goalStatuses, updateGoal, type Goal, type GoalStatus } from "../lib/productivity";
+import { useMutation } from "../lib/useMutation";
+import { todayKey } from "../pages/calendar/dates";
 import { Button } from "./controls";
 
-export function GoalForm({ onSaved, onCancel }: { onSaved: () => void; onCancel: () => void }) {
-  const id = useRef<string | null>(null);
-  const pending = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+export function GoalForm({ goal, onSaved, onCancel }: { goal?: Goal; onSaved: () => void; onCancel: () => void }) {
+  const [id] = useState(() => goal?.id ?? crypto.randomUUID());
+  const { busy, error, run } = useMutation(onSaved);
+  const heading = goal ? "Edit goal" : "Create a goal";
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current) return;
-
     const form = new FormData(event.currentTarget);
-    id.current ??= crypto.randomUUID();
-    pending.current = true;
-    setSaving(true);
-    setError(undefined);
-    try {
-      await createGoal({
-        id: id.current,
-        title: String(form.get("title")),
-        description: String(form.get("description")),
-        targetDate: String(form.get("targetDate")) || null,
-        milestones: String(form.get("milestones")).split(/\r?\n/).map((label) => label.trim()).filter(Boolean),
-      });
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not create the goal. Try again.");
-      return;
-    } finally {
-      pending.current = false;
-      setSaving(false);
-    }
-    onSaved();
+    const data = {
+      id, title: String(form.get("title")), category: String(form.get("category")),
+      description: String(form.get("description")), targetDate: String(form.get("targetDate")) || null,
+      startDate: String(form.get("startDate")),
+    };
+    void run(() => goal ? updateGoal({
+      ...data, status: form.get("status") as GoalStatus, progress: Number(form.get("progress")),
+    }) : createGoal({
+      ...data, milestones: String(form.get("milestones")).split(/\r?\n/).map((label) => label.trim()).filter(Boolean),
+    }));
   }
 
   return (
-    <form onSubmit={submit} aria-label="Create a goal" className="paper-panel space-y-3.5 p-[clamp(1rem,2.5vw,1.75rem)]">
-      <h2 className="section-title">Create a goal</h2>
+    <form onSubmit={submit} aria-label={heading} className="paper-panel space-y-3.5 p-4">
+      <h3 className="section-title">{heading}</h3>
       {error && <p role="alert" className="inline-alert">{error}</p>}
-      <fieldset disabled={saving} className="space-y-3">
+      <fieldset disabled={busy} className="space-y-3 text-sm">
+        <label className="grid gap-1.5">Goal title<input autoFocus name="title" required maxLength={160} defaultValue={goal?.title} className="entry-field" /></label>
+        <label className="grid gap-1.5">Description<textarea name="description" rows={2} maxLength={2000} defaultValue={goal?.description} className="entry-field" /></label>
         <div className="journal-form-grid">
-          <label className="grid min-w-0 gap-1.5 text-sm font-medium">
-            Goal title
-            <input autoFocus name="title" required maxLength={160} className="entry-field" />
-          </label>
-          <label className="grid min-w-0 gap-1.5 text-sm font-medium">
-            Target date (optional)
-            <input name="targetDate" type="date" min="0001-01-01" max="9999-12-31" className="entry-field" />
-          </label>
+          <label className="grid gap-1.5">Category<input name="category" maxLength={80} defaultValue={goal?.category} className="entry-field" /></label>
+          <label className="grid gap-1.5">Start date<input name="startDate" type="date" required defaultValue={goal?.startDate ?? todayKey()} className="entry-field" /></label>
+          <label className="grid gap-1.5">Target date<input name="targetDate" type="date" defaultValue={goal?.targetDate ?? ""} className="entry-field" /></label>
         </div>
-        <label className="grid gap-1.5 text-sm font-medium">
-          Description (optional)
-          <textarea name="description" rows={2} maxLength={2000} className="entry-field" />
-        </label>
-        <label className="grid gap-1.5 text-sm font-medium">
-          Milestones (optional)
-          <textarea name="milestones" aria-describedby="goal-milestones-help" rows={3} maxLength={3220} className="entry-field" />
-        </label>
-        <p id="goal-milestones-help" className="text-xs text-muted">Enter one milestone per line to track progress.</p>
+        {goal ? (
+          <div className="journal-form-grid">
+            <label className="grid gap-1.5">Status
+              <select name="status" defaultValue={goal.status} className="entry-field">
+                {Object.entries(goalStatuses).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1.5">Progress (%)<input type="number" name="progress" required min={0} max={100} defaultValue={goal.progress} className="entry-field" /></label>
+            <p className="text-xs text-muted">Not Started sets progress to 0%. Completed sets it to 100%.</p>
+          </div>
+        ) : (
+          <label className="grid gap-1.5">Milestones (one per line)<textarea name="milestones" rows={3} maxLength={3220} className="entry-field" /></label>
+        )}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" disabled={saving}>{saving ? "Creating…" : "Save goal"}</Button>
-        <Button disabled={saving} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Save goal"}</Button>
+        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
     </form>
   );

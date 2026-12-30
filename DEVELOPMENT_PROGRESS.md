@@ -10,9 +10,10 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 3. Calendar and daily activities | 100% | Calendar navigation, local activity CRUD, date counts, autosave, migration and verification | Approval before Phase 4 |
 | Editorial redesign after Phase 3 | 100% | Coffee palette, offline assets, top navigation, all route layouts, responsive and native verification | Approval before Phase 4 |
 | 4. Dashboard and productivity overview | 100% | SQLite-backed summaries, interactive period and category charts, quick actions, and goal creation and progress | Approved |
-| 5. Analytics and reports | 100% | Preset and custom reports, activity and goal analysis, Recharts views, and CSV export | Approval before Phase 6 |
-| 6. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
-| 7. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
+| 5. Analytics and reports | 100% | Preset and custom reports, activity and goal analysis, Recharts views, and CSV export | Approved |
+| 6. Goals and habits | 100% | Goal lifecycle, milestones and manual progress, dated habit schedules and streaks, corrections, and dashboard quick completion | Approval before Phase 7 |
+| 7. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
+| 8. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
 
 ## Phase 0 record
 
@@ -78,5 +79,14 @@ Percentages measure completion against each phase's scope and exit check in the 
 - Linux Tauri with WebKit verified dates and counts against a disposable SQLite profile, real populated charts, export failure and retry, dashboard quick-add refresh, and resizing the populated Analytics workspace. Chromium checked all six routes at five viewport sizes in both themes and both navigation densities.
 - Goal history reflects the available current status and milestone timestamps. Windows, WebView2, scaling, and native assistive technology remain unverified. Habit schedules and check-ins, audit history, and full-text search remain in the backlog.
 - The Phase 5 commit containing this record captures the verified tree. The starting commit was `f1fe5a04fd5cff06847060307f07f3091ca91c96`.
+
+## Phase 6 record
+
+- Added goal creation, editing, deletion, status transitions, category, start and target dates, manual and milestone progress, overdue and upcoming labels, and completion history. Goals without a deadline and goals with a long date range use the same editor.
+- Added daily, weekly, and selected-day habits with editable metadata and schedules, pause and resume, a monthly history calendar, corrected or cleared logs, and current and longest streaks. The dashboard shows active goals and today's real habit counts, with quick completion.
+- Schema 4 retains goals and milestones, adds goal achievement events, and creates habits, effective-dated schedules, and logs. A verified backup is saved before migrating a schema-3 database. Foreign keys cascade on deletion, and habit/date is a unique log key.
+- The TypeScript/Vite production build, Linux Tauri build and all 24 SQLite tests passed. New tests cover schema-3 migration, status and deadlines, log uniqueness and corrections, weekly streaks, pause and resume, invalid operations, and restart persistence.
+- Linux Tauri/WebKit exercised goal and habit management, dashboard quick completion, persistence after a native restart, deletion, and the minimum 580×420 layout. Analytics and CSV regression checks passed against schema 4. Chromium checked all six routes at five sizes in both themes. Native Windows/WebView2, scaling, and assistive technology remain unverified.
+- The Phase 6 commit containing this record captures the verified tree. The starting commit was `f7a80c4b46989b5a30575f5fa78b43582bb43045`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.

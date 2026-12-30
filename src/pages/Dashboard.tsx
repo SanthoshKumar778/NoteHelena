@@ -8,6 +8,7 @@ import { ActivityPreviewList, CompletionLine } from "../components/journalPrevie
 import { ProductivityContent } from "../components/ProductivityContent";
 import { EmptyState, Panel } from "../components/surfaces";
 import { recorded, type DashboardOverview, type QueryResult } from "../lib/productivity";
+import { TodayHabits } from "./goals/TodayHabits";
 import { formatDate, shiftDay } from "./calendar/dates";
 import { PeriodExplorer, type ExplorerProps } from "./productivity/PeriodExplorer";
 
@@ -39,9 +40,9 @@ function DateTicket({ today }: { today: string }) {
   );
 }
 
-type Props = ExplorerProps & { onAddActivity: () => void; onGoalSaved: () => void };
+type Props = ExplorerProps & { onAddActivity: () => void; onGoalSaved: () => void; habitRevision: number; onHabitChange: () => void };
 
-export function Dashboard({ onAddActivity, onGoalSaved, ...explorer }: Props) {
+export function Dashboard({ onAddActivity, onGoalSaved, habitRevision, onHabitChange, ...explorer }: Props) {
   const { today, result, latest, retry } = explorer;
   const summary: QueryResult<DashboardOverview> = result.status === "loading" && latest ?
     { status: "ready", data: latest } : result;
@@ -131,6 +132,7 @@ export function Dashboard({ onAddActivity, onGoalSaved, ...explorer }: Props) {
                   </div>
                 </Panel>
 
+                <TodayHabits today={today} revision={habitRevision} onChange={onHabitChange} />
                 <section aria-labelledby="goal-progress">
                   <div className="section-rule">
                     <h2 id="goal-progress" className="section-title">Goal progress</h2>

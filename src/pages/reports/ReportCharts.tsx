@@ -122,9 +122,7 @@ export function GoalAchievements({ buckets }: { buckets: ReportBucket[] }) {
 export function GoalProgressChart({ goals }: { goals: Goal[] }) {
   if (!goals.length) return <EmptyState icon={Target} title="No goals to track" />;
   const data = goals.map((goal) => {
-    const completed = goal.milestones.length ?
-      100 * goal.milestones.filter((item) => item.completed).length / goal.milestones.length :
-      goal.completed ? 100 : 0;
+    const completed = goal.progress;
     return {
       id: goal.id,
       label: goal.title.length > 17 ? goal.title.slice(0, 16) + "…" : goal.title,

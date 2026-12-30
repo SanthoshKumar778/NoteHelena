@@ -206,7 +206,7 @@ export function ReportView({ report, request }: { report: ActivityReport; reques
               <h3 id="goal-achievements" className="section-title">Achievements in this period</h3>
               <GoalAchievements buckets={report.trend} />
               {report.completedGoals > 0 && <p className="text-sm text-muted">{report.completedGoals} {report.completedGoals === 1 ? "goal recorded" : "goals recorded"} as completed</p>}
-              <p className="text-xs text-muted">Based on completion dates for goals that are still marked complete.</p>
+              <p className="text-xs text-muted">Based on recorded goal completion events.</p>
             </Panel>
             <Panel aria-labelledby="report-goal-progress" className="space-y-3 p-4">
               <h3 id="report-goal-progress" className="section-title">Current progress</h3>

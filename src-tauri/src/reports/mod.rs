@@ -240,7 +240,7 @@ impl Storage {
         let daily = daily_counts(&connection, range)?;
         let comparison = daily_counts(&connection, previous)?;
         let categories = category_counts(&connection, range)?;
-        let goals = load_goals(&connection, 6)?;
+        let goals = load_goals(&connection, 6, report_date(&request.today)?, false)?;
         let mut goal_days = BTreeMap::<NaiveDate, u64>::new();
         for timestamp in completed_goal_times(&connection)? {
             let Some(date) = DateTime::from_timestamp_millis(timestamp) else {

@@ -1,4 +1,4 @@
-import type { Goal } from "../lib/productivity";
+import { goalStatuses, type Goal } from "../lib/productivity";
 import { formatDate } from "../pages/calendar/dates";
 import { Badge } from "./surfaces";
 
@@ -9,15 +9,18 @@ export function GoalProgress({ goal }: { goal: Goal }) {
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="min-w-0 font-semibold wrap-anywhere">{goal.title}</h3>
-        <Badge>{goal.completed ? "Completed" : "Active"}</Badge>
+        <div className="flex flex-wrap gap-1">
+          <Badge>{goalStatuses[goal.status]}</Badge>
+          {goal.timing && <Badge className={goal.timing === "overdue" ? "text-error" : ""}>{goal.timing === "overdue" ? "Overdue" : "Upcoming"}</Badge>}
+        </div>
       </div>
-      {goal.targetDate && <p className="text-xs text-muted">Due <time dateTime={goal.targetDate}>{formatDate(goal.targetDate)}</time></p>}
-      {total > 0 && (
-        <>
-          <progress aria-label={`${goal.title} milestone completion`} className="progress-meter block" max={total} value={completed} />
-          <p className="text-xs text-muted">{completed} of {total} milestones</p>
-        </>
-      )}
+      <p className="text-xs text-muted">
+        {goal.category && <>{goal.category} · </>}
+        Starts <time dateTime={goal.startDate}>{formatDate(goal.startDate)}</time>
+        {goal.targetDate && <> · Due <time dateTime={goal.targetDate}>{formatDate(goal.targetDate)}</time></>}
+      </p>
+      <progress aria-label={`${goal.title} progress`} className="progress-meter block" max={100} value={goal.progress} />
+      <p className="text-xs text-muted">{goal.progress}% complete{total > 0 && ` · ${completed} of ${total} milestones`}</p>
     </div>
   );
 }

@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_settings.sql"),
     include_str!("../migrations/002_calendar_events.sql"),
     include_str!("../migrations/003_goals.sql"),
+    include_str!("../migrations/004_goals_habits.sql"),
 ];
 
 type StorageResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -138,9 +139,9 @@ fn migrate(connection: &mut Connection, backups: &Path) -> StorageResult<()> {
         return Ok(());
     }
     if current > 0 {
-        // The first two schemas contain no attachment references. A later
+        // The first three schemas contain no attachment references. A later
         // schema with attachment references needs a full profile backup.
-        if current > 2 {
+        if current > 3 {
             return Err(
                 "A verified profile backup is required before upgrading this schema".into(),
             );
@@ -214,7 +215,7 @@ mod tests {
         assert!(root.path().join("backups").is_dir());
         assert!(root.path().join("exports").is_dir());
         assert!(profile.join("notehelena.sqlite3").is_file());
-        assert_eq!(storage.schema_version().unwrap(), 3);
+        assert_eq!(storage.schema_version().unwrap(), 4);
         for (pragma, expected) in [("foreign_keys", 1), ("synchronous", 2)] {
             let value: i32 = storage
                 .connection
@@ -254,7 +255,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(data, "42");
-        assert_eq!(reopened.schema_version().unwrap(), 3);
+        assert_eq!(reopened.schema_version().unwrap(), 4);
     }
 
     #[test]
@@ -276,7 +277,7 @@ mod tests {
         drop(old);
 
         let storage = Storage::open(root.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 3);
+        assert_eq!(storage.schema_version().unwrap(), 4);
         let backups = root.path().join("backups");
         let backup = fs::read_dir(&backups)
             .unwrap()
@@ -321,7 +322,7 @@ mod tests {
             VALUES ('fixture', 'Previous entry', '', '2024-02-29', '', 1, '2024-02-29', '2024-03-01', 1, 1)", []).unwrap();
         drop(old);
         let storage = Storage::open(root.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 3);
+        assert_eq!(storage.schema_version().unwrap(), 4);
         assert_eq!(
             storage
                 .list_activities("2024-02-29", "2024-03-01")
@@ -351,6 +352,47 @@ mod tests {
                 .unwrap(),
             2
         );
+    }
+
+    #[test]
+    fn v3_preserves_completed_goals_and_milestones_in_schema_four() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4().to_string();
+        let profile = root.path().join("profiles").join(&id);
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(root.path().join("active-profile"), id).unwrap();
+        let old = Connection::open(profile.join("notehelena.sqlite3")).unwrap();
+        for sql in &MIGRATIONS[..3] {
+            old.execute_batch(sql).unwrap();
+        }
+        old.pragma_update(None, "user_version", 3).unwrap();
+        let goal = Uuid::new_v4().to_string();
+        old.execute("INSERT INTO goals VALUES (?1,'Legacy','Notes','completed','2025-06-01',1735689600000,1735776000000)", [&goal]).unwrap();
+        old.execute(
+            "INSERT INTO goal_milestones VALUES ('m',?1,'Step',0,1735776000000)",
+            [&goal],
+        )
+        .unwrap();
+        drop(old);
+        let storage = Storage::open(root.path()).unwrap();
+        let goals = storage.list_goals().unwrap();
+        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert!(goals[0].completed && goals[0].milestones[0].completed);
+        assert_eq!(goals[0].progress, 100);
+        assert_eq!(storage.goal_achievements(&goal).unwrap(), [1735776000000]);
+        assert!(fs::read_dir(root.path().join("backups"))
+            .unwrap()
+            .any(|entry| entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("pre-schema-4-")));
+        assert!(!storage
+            .connection
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
     }
 
     #[test]

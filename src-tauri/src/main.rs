@@ -2,7 +2,8 @@
 
 use notehelena::{
     dashboard::{DashboardOverview, Grain},
-    goals::{Goal, GoalInput},
+    goals::{Goal, GoalInput, GoalUpdate},
+    habits::{Habit, HabitDay, HabitInput, LogStatus},
     journal::{Activity, ActivityInput, JournalError},
     productivity_error::ProductivityError,
     reports::{ActivityReport, ReportRequest},
@@ -198,6 +199,81 @@ async fn export_activity_report(
     storage_operation(app, move |storage| storage.export_activity_report(&request)).await
 }
 
+#[tauri::command]
+async fn update_goal(app: AppHandle, input: GoalUpdate) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| storage.update_goal(input)).await
+}
+
+#[tauri::command]
+async fn delete_goal(app: AppHandle, id: String) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| storage.delete_goal(&id)).await
+}
+
+#[tauri::command]
+async fn goal_achievements(app: AppHandle, id: String) -> Result<Vec<i64>, CommandError> {
+    storage_operation(app, move |storage| storage.goal_achievements(&id)).await
+}
+
+#[tauri::command]
+async fn list_habits(app: AppHandle, today: String) -> Result<Vec<Habit>, CommandError> {
+    storage_operation(app, move |storage| storage.list_habits(&today)).await
+}
+
+#[tauri::command]
+async fn save_habit(
+    app: AppHandle,
+    input: HabitInput,
+    today: String,
+    create: bool,
+) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| {
+        storage.save_habit(input, &today, create)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pause_habit(
+    app: AppHandle,
+    id: String,
+    today: String,
+    paused: bool,
+) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| storage.pause_habit(&id, &today, paused)).await
+}
+
+#[tauri::command]
+async fn delete_habit(app: AppHandle, id: String) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| storage.delete_habit(&id)).await
+}
+
+#[tauri::command]
+async fn set_habit_log(
+    app: AppHandle,
+    id: String,
+    day: String,
+    today: String,
+    status: Option<LogStatus>,
+) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| {
+        storage.set_habit_log(&id, &day, &today, status)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn habit_history(
+    app: AppHandle,
+    id: String,
+    month: String,
+    today: String,
+) -> Result<Vec<HabitDay>, CommandError> {
+    storage_operation(app, move |storage| {
+        storage.habit_history(&id, &month, &today)
+    })
+    .await
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -239,7 +315,16 @@ fn main() {
             create_goal,
             set_goal_progress,
             get_activity_report,
-            export_activity_report
+            export_activity_report,
+            update_goal,
+            delete_goal,
+            goal_achievements,
+            list_habits,
+            save_habit,
+            pause_habit,
+            delete_habit,
+            set_habit_log,
+            habit_history,
         ])
         .build(tauri::generate_context!())
         .expect("Unable to start the NoteHelena desktop shell")

@@ -10,9 +10,10 @@ Each phase ends with its exit check and an update to [CHECKPOINT.md](CHECKPOINT.
 | 3. Calendar and daily activities | Monthly calendar, daily journal activity CRUD, date counts, and debounced autosave | Activity edits and calendar counts survive restart and failed writes remain recoverable |
 | 4. Dashboard and productivity overview | SQLite aggregates, period comparisons, category charts, quick actions, and goal creation and progress | Aggregates reconcile with journal rows after CRUD, goals persist, and charts remain usable at supported window sizes |
 | 5. Analytics and reports | Preset and custom dates, productivity and goal trends, category and completion analysis, and local CSV reports | Aggregates reconcile with SQLite across boundaries and export succeeds or reports a recoverable error |
-| 6. Storage and recovery | Attachment import and cleanup, settings, manual and automatic backups, and restore | Interrupted attachment imports recover and verified archive round-trip and recovery tests pass |
-| 7. Windows release | Offline installer, WebView2 provisioning, upgrades, accessibility, and offline acceptance | Windows release acceptance passes with networking disabled |
+| 6. Goals and habits | Goal lifecycle, manual and milestone progress, versioned habit schedules and streaks, and dashboard completion | Earlier goals migrate safely, habit corrections preserve one log per date, and dashboard updates after writes |
+| 7. Storage and recovery | Attachment import and cleanup, settings, manual and automatic backups, and restore | Interrupted attachment imports recover and verified archive round-trip and recovery tests pass |
+| 8. Windows release | Offline installer, WebView2 provisioning, upgrades, accessibility, and offline acceptance | Windows release acceptance passes with networking disabled |
 
 Keep production data local from the first persistence work. Use disposable profiles during development until backup and restore pass their exit checks.
 
-Habit schedules and check-ins, activity audit, and full-text search remain in the backlog for a later approved phase.
+Activity audit and full-text search remain in the backlog for a later approved phase.
