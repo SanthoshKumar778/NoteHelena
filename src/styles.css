@@ -755,3 +755,40 @@
     }
   }
 }
+
+@layer components {
+  .backup-storage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: 0.8rem;
+  }
+
+  .backup-record {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 0.7rem 1.25rem;
+    padding-block: 0.8rem;
+  }
+
+  .backup-confirmation {
+    position: fixed;
+    inset: 0;
+    width: min(calc(100% - 2rem), 31rem);
+    max-height: calc(100% - 2rem);
+    margin: auto;
+    overflow: auto;
+    padding: clamp(1rem, 4vw, 1.6rem);
+    color: var(--ink);
+  }
+
+  .backup-confirmation::backdrop {
+    background: color-mix(in srgb, var(--color-espresso) 78%, transparent);
+  }
+
+  @container (min-width: 45rem) {
+    .backup-record {
+      grid-template-columns: minmax(0, 1fr) minmax(8rem, auto) auto;
+    }
+  }
+}

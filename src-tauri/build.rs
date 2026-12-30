@@ -26,6 +26,15 @@ fn main() {
             "save_history_activity",
             "save_tag",
             "delete_tag",
+            "backup_overview",
+            "backup_progress",
+            "create_manual_backup",
+            "register_backup",
+            "verify_backup",
+            "stage_backup_restore",
+            "cancel_backup_restore",
+            "cleanup_backups",
+            "open_storage_folder",
         ]),
     ))
     .expect("Unable to build NoteHelena's Tauri application context");

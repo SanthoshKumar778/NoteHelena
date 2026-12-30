@@ -3,6 +3,7 @@ import { RadioInput } from "../components/controls";
 import { Badge, PageIntro, Panel } from "../components/surfaces";
 import type { Theme } from "../lib/preferences";
 import type { StorageStatus } from "../lib/storage";
+import { BackupWorkspace } from "./settings/BackupWorkspace";
 
 export type StorageState =
   | { state: "loading" }
@@ -56,6 +57,7 @@ export function Settings({ theme, setTheme, storage }: Props) {
           </div>
         </section>
       </div>
+      {(storage.state === "ready" || storage.state === "error") && <div className="mt-7"><BackupWorkspace /></div>}
     </>
   );
 }

@@ -12,8 +12,8 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 4. Dashboard and productivity overview | 100% | SQLite-backed summaries, interactive period and category charts, quick actions, and goal creation and progress | Approved |
 | 5. Analytics and reports | 100% | Preset and custom reports, activity and goal analysis, Recharts views, and CSV export | Approved |
 | 6. Goals and habits | 100% | Goal lifecycle, milestones and manual progress, dated habit schedules and streaks, corrections, and dashboard quick completion | Approved |
-| 7. Activity history and advanced search | 100% | Paginated activity timeline and list, combined filters and sorting, FTS5, and reusable tags | Approval before Phase 8 |
-| 8. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
+| 7. Activity history and advanced search | 100% | Paginated activity timeline and list, combined filters and sorting, FTS5, and reusable tags | Approved |
+| 8. Storage and recovery | 100% | Storage accounting and folder access, automatic and manual backups, retention, archive validation, staged restore, and rollback | Approval before Phase 9 |
 | 9. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
 
 ## Phase 0 record
@@ -98,5 +98,14 @@ Percentages measure completion against each phase's scope and exit check in the 
 - The TypeScript and Vite production build, Linux Tauri build, and all 29 Rust/SQLite tests passed. New tests check inclusive leap-day ranges, combined filters, special characters, atomic writes, index synchronization after edits and cascades, migration, and restart persistence. SQLite used the date and FTS5 indexes in the tested plans. Four sorts paged through 1,000 matches each in a database of 12,000 activities.
 - Linux Tauri/WebKit verified upgrade, list and timeline switching, historical details, tag management, combined filters, editing from history and the calendar, deletion, restart persistence, and the populated 580×420 layout in both themes. A native test exposed a stale-tag race, which was fixed by blocking activity edits while tag changes commit. Analytics and CSV regression checks passed on schema 5. Chromium checked all six routes at five sizes, both themes, and both navigation modes. Native Windows/WebView2, scaling, and assistive technology remain unverified.
 - The Phase 7 commit containing this record captures the verified tree. The starting commit was `c9e6d21d2a0f530fe445487cce0868f749f80d6f`. Phase 8 storage and recovery awaits approval.
+
+## Phase 8 record
+
+- Added daily scheduling while the app is open, manual backup with a native destination picker, and a library of automatic, manual and safety archives. Settings reports verification state, bytes by storage area, and free space, and opens the managed folders.
+- Added SQLite Online Backup snapshots on a separate read connection and verified ZIP publication. Retention keeps at least seven verified managed automatic backups before removing superseded copies. Manually selected and safety archives remain outside automatic cleanup.
+- Restore confirms, extracts, verifies, and migrates a separate profile before restart. Startup takes a safety snapshot of the current profile, validates activation, and reinstates the original pointer if the restored database cannot reopen. The SQLite schema remains at version 5.
+- The TypeScript and Vite production build, Linux Tauri build, formatting check, and all 39 Rust tests passed. Tests cover WAL snapshots during an uncommitted write, duplicate schedule suppression, retention, checksum and schema validation, duplicate ZIP entries, path rejection, safe rollback, permission errors, and insufficient space.
+- Linux Tauri/WebKit verified the native destination picker, manual and automatic backup, verification, confirmation and cancellation, narrow settings in both themes, restart restore, and the safety archive containing edits made after staging. Chromium checked all six routes at five viewport sizes in both themes and both navigation densities. Native Windows/WebView2 verification remains pending.
+- The Phase 8 commit containing this record captures the verified tree. The starting commit was `a85e2b75f7a53453d469c41857f5cce4e377385e`. Phase 9 Windows release verification awaits approval.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.

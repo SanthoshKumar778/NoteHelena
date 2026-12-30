@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use notehelena::{
+    backup::{self, BackupItem, Backups, Folder, Overview, ProgressState},
     dashboard::{DashboardOverview, Grain},
     goals::{Goal, GoalInput, GoalUpdate},
     habits::{Habit, HabitDay, HabitInput, LogStatus},
@@ -11,8 +12,13 @@ use notehelena::{
     storage::Storage,
 };
 use serde::Serialize;
-use std::sync::Mutex;
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_log::{Target, TargetKind};
 
 #[derive(Serialize)]
@@ -311,6 +317,145 @@ async fn delete_tag(app: AppHandle, id: String) -> Result<(), CommandError> {
     storage_operation(app, move |storage| storage.delete_tag(&id)).await
 }
 
+#[derive(Serialize)]
+struct BackupError {
+    message: String,
+}
+
+impl From<anyhow::Error> for BackupError {
+    fn from(error: anyhow::Error) -> Self {
+        log::error!("Backup operation failed: {error:#}");
+        Self {
+            message: backup::error_message(&error),
+        }
+    }
+}
+
+fn backup_service(app: &AppHandle) -> Result<Arc<Backups>, BackupError> {
+    app.state::<Option<Arc<Backups>>>().inner().clone()
+        .ok_or_else(|| anyhow::anyhow!("The local backup folders are unavailable. Check the application logs and restart NoteHelena.").into())
+}
+
+async fn backup_operation<T: Send + 'static>(
+    app: AppHandle,
+    operation: impl FnOnce(&Backups, &AppHandle) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, BackupError> {
+    let service = backup_service(&app)?;
+    tauri::async_runtime::spawn_blocking(move || operation(&service, &app).map_err(Into::into))
+        .await
+        .map_err(|error| BackupError::from(anyhow::anyhow!("The backup worker stopped: {error}")))?
+}
+
+#[tauri::command]
+async fn backup_overview(app: AppHandle) -> Result<Overview, BackupError> {
+    backup_operation(app, |service, _| service.overview()).await
+}
+
+#[tauri::command]
+fn backup_progress(app: AppHandle) -> Result<ProgressState, BackupError> {
+    Ok(backup_service(&app)?.progress())
+}
+
+#[tauri::command]
+async fn create_manual_backup(app: AppHandle) -> Result<Option<BackupItem>, BackupError> {
+    backup_operation(app, |service, app| {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Choose a NoteHelena backup folder");
+        if let Ok(path) = service.folder(Folder::Manual) {
+            dialog = dialog.set_directory(path);
+        }
+        let Some(folder) = dialog.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let folder = folder.into_path()?;
+        Ok(Some(service.create_manual(&folder)?))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn register_backup(app: AppHandle) -> Result<Option<BackupItem>, BackupError> {
+    backup_operation(app, |service, app| {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("Open a NoteHelena backup")
+            .add_filter("NoteHelena backup ZIP", &["zip"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        Ok(Some(service.register(&file.into_path()?)?))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn verify_backup(app: AppHandle, id: String) -> Result<BackupItem, BackupError> {
+    backup_operation(app, move |service, _| service.verify(&id)).await
+}
+
+#[tauri::command]
+async fn stage_backup_restore(
+    app: AppHandle,
+    id: String,
+    confirmed: bool,
+) -> Result<(), BackupError> {
+    backup_operation(app, move |service, _| service.stage_restore(&id, confirmed)).await
+}
+
+#[tauri::command]
+async fn cancel_backup_restore(app: AppHandle) -> Result<(), BackupError> {
+    backup_operation(app, |service, _| service.cancel_restore()).await
+}
+
+#[tauri::command]
+async fn cleanup_backups(app: AppHandle) -> Result<usize, BackupError> {
+    backup_operation(app, |service, _| service.cleanup()).await
+}
+
+fn open_local_folder(path: &Path) -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    let command = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let command = "open";
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let command = "xdg-open";
+    std::process::Command::new(command).arg(path).spawn()?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_storage_folder(app: AppHandle, folder: Folder) -> Result<(), BackupError> {
+    backup_operation(app, move |service, _| {
+        open_local_folder(&service.folder(folder)?)
+    })
+    .await
+}
+
+fn schedule_backups(service: Arc<Backups>) {
+    tauri::async_runtime::spawn(async move {
+        let mut timer = tokio::time::interval(Duration::from_secs(60));
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            timer.tick().await;
+            let service = Arc::clone(&service);
+            match tauri::async_runtime::spawn_blocking(move || {
+                service.run_automatic(chrono::Utc::now())
+            })
+            .await
+            {
+                Ok(Ok(Some(_))) => log::info!("Automatic backup verified"),
+                Ok(Ok(None)) => {}
+                Ok(Err(error)) => log::error!("Automatic backup failed: {error:#}"),
+                Err(error) => log::error!("Automatic backup worker stopped: {error}"),
+            }
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -324,10 +469,25 @@ fn main() {
                 .targets([Target::new(TargetKind::LogDir { file_name: None })])
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let storage = app
-                .path()
-                .app_local_data_dir()
+            let root = app.path().app_local_data_dir();
+            let service = root
+                .as_ref()
+                .ok()
+                .and_then(|root| match Backups::new(root) {
+                    Ok(service) => Some(Arc::new(service)),
+                    Err(error) => {
+                        log::error!("Backup storage startup failed: {error:#}");
+                        None
+                    }
+                });
+            if let Some(service) = &service {
+                if let Err(error) = service.restore_on_startup() {
+                    log::error!("Startup restore failed: {error:#}");
+                }
+            }
+            let storage = root
                 .map_err(|error| Box::new(error) as Box<dyn std::error::Error + Send + Sync>)
                 .and_then(|root| Storage::open(&root));
             app.manage(Mutex::new(match storage {
@@ -340,6 +500,14 @@ fn main() {
                     None
                 }
             }));
+            let storage_ready = app
+                .state::<Mutex<Option<Storage>>>()
+                .lock()
+                .is_ok_and(|storage| storage.is_some());
+            app.manage(service.clone());
+            if let Some(service) = service.filter(|_| storage_ready) {
+                schedule_backups(service);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -367,6 +535,15 @@ fn main() {
             save_history_activity,
             save_tag,
             delete_tag,
+            backup_overview,
+            backup_progress,
+            create_manual_backup,
+            register_backup,
+            verify_backup,
+            stage_backup_restore,
+            cancel_backup_restore,
+            cleanup_backups,
+            open_storage_folder,
         ])
         .build(tauri::generate_context!())
         .expect("Unable to start the NoteHelena desktop shell")

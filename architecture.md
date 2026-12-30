@@ -14,7 +14,7 @@ NoteHelena is a single-user, local-first Windows desktop application. The instal
 
 React invokes typed commands and renders returned data. Rust validates each request, enforces invariants, and returns structured errors with stable codes. Keep SQLite and filesystem operations behind Rust services. Use parameterized queries, narrowly scoped Tauri capabilities, and a content security policy restricted to bundled resources and required Tauri IPC. Render journal text and filenames as untrusted text. Do not allow embedded content to invoke native commands. Long-running I/O runs off the UI thread and returns progress and actionable errors.
 
-Use a single app instance and a Rust profile-operation gate. Ordinary writes are serialized. Backup obtains exclusive access to profile mutations while capturing the database and attachment set. Restore quiesces profile operations and closes database handles before switching profiles.
+Use a single app instance and serialize ordinary database writes. Backup work uses a separate Rust operation gate and a read connection that captures a committed SQLite WAL snapshot. The gate serializes backup, verification, cleanup, and restore staging independently of ordinary journal operations. Restore verifies and stages a new profile while the app runs. Startup creates the safety snapshot and switches profiles before opening the working database connection.
 
 ## Modules
 
@@ -25,7 +25,7 @@ Use a single app instance and a Rust profile-operation gate. Ordinary writes are
 | Analytics and Reports | Date-range summaries and chart-ready aggregates over committed data |
 | Goals and Habits | Goal lifecycle, milestones and recorded achievements, plus versioned habit schedules, daily logs and streaks |
 | Activity History and Search | Saved journal activities, timeline and list views, combined filters, shared activity tags, and local full-text search |
-| Storage and Settings | User preferences, storage health, backup scheduling, manual backup, and restore |
+| Storage and Settings | User preferences, storage accounting and locations, verified backup library, automatic retention, manual backup, and staged restore |
 
 Dashboard and reports query Rust services for projections. SQLite remains the source of truth. History uses cursor-based pagination and queries a local FTS5 index with optional date, category, completion, and tag filters. It reuses the journal’s activity validation and write path. React holds the search and view state within a session and invalidates relevant queries when a write commits. Display saved state only after Rust confirms a commit. Recoverable failures preserve the current form and tell the user how to retry.
 

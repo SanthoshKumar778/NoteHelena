@@ -1,3 +1,4 @@
+use anyhow::{bail, ensure};
 use rusqlite::{
     backup::{Backup, StepResult},
     Connection, OpenFlags, TransactionBehavior,
@@ -58,7 +59,7 @@ impl Storage {
         }
     }
 
-    fn open_profile(root: &Path, id: Uuid, create: bool) -> StorageResult<Self> {
+    pub(crate) fn open_profile(root: &Path, id: Uuid, create: bool) -> StorageResult<Self> {
         let profile = root.join("profiles").join(id.to_string());
         reject_link(&profile)?;
         if create {
@@ -109,7 +110,7 @@ pub(crate) fn ensure_directory(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)
 }
 
-fn reject_link(path: &Path) -> io::Result<()> {
+pub(crate) fn reject_link(path: &Path) -> io::Result<()> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -140,9 +141,9 @@ fn migrate(connection: &mut Connection, backups: &Path) -> StorageResult<()> {
         return Ok(());
     }
     if current > 0 {
-        // The first four schemas contain no attachment references. A later
+        // The released schemas contain no attachment references. A later
         // schema with attachment references needs a full profile backup.
-        if current > 4 {
+        if current > 5 {
             return Err(
                 "A verified profile backup is required before upgrading this schema".into(),
             );
@@ -155,15 +156,107 @@ fn migrate(connection: &mut Connection, backups: &Path) -> StorageResult<()> {
     if locked_version != current {
         return Err("The schema changed during startup. Restart NoteHelena.".into());
     }
-    for (index, sql) in MIGRATIONS.iter().enumerate().skip(current) {
-        let version = index + 1;
-        transaction
-            .execute_batch(sql)
-            .and_then(|_| transaction.pragma_update(None, "user_version", version))
-            .map_err(|error| format!("SQLite migration {version} failed: {error}"))?;
-    }
+    apply_migrations(&transaction, current, MIGRATIONS.len())?;
     transaction.commit()?;
     Ok(())
+}
+
+fn apply_migrations(connection: &Connection, current: usize, target: usize) -> anyhow::Result<()> {
+    for (index, sql) in MIGRATIONS.iter().take(target).enumerate().skip(current) {
+        let version = index + 1;
+        connection
+            .execute_batch(sql)
+            .and_then(|_| connection.pragma_update(None, "user_version", version))
+            .map_err(|error| anyhow::anyhow!("SQLite migration {version} failed: {error}"))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn copy_snapshot(
+    source: &Connection,
+    destination: &mut Connection,
+) -> anyhow::Result<()> {
+    let started = std::time::Instant::now();
+    {
+        let backup = Backup::new(source, destination)?;
+        loop {
+            match backup.step(256)? {
+                StepResult::Done => break,
+                StepResult::More => {}
+                _ if started.elapsed() < Duration::from_secs(5) => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                _ => bail!("The database is busy. Try again after the other operation finishes."),
+            }
+        }
+    }
+    destination.pragma_update(None, "journal_mode", "DELETE")?;
+    Ok(())
+}
+
+fn check_integrity(connection: &Connection, version: usize) -> anyhow::Result<()> {
+    let integrity: String =
+        connection.pragma_query_value(None, "integrity_check", |row| row.get(0))?;
+    let actual: usize = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    ensure!(
+        integrity == "ok" && actual == version,
+        "The SQLite database failed integrity or schema verification."
+    );
+    ensure!(
+        !connection.prepare("PRAGMA foreign_key_check")?.exists([])?,
+        "The SQLite database contains broken references."
+    );
+    Ok(())
+}
+
+pub(crate) fn supported_schema(version: usize) -> bool {
+    (1..=MIGRATIONS.len()).contains(&version)
+}
+
+fn schema(
+    connection: &Connection,
+) -> rusqlite::Result<Vec<(String, String, String, Option<String>)>> {
+    let mut query = connection.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name <> 'sqlite_sequence' ORDER BY type,name")?;
+    let rows = query.query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    rows.collect()
+}
+
+pub(crate) fn verify_snapshot(connection: &Connection, version: usize) -> anyhow::Result<()> {
+    ensure!(
+        supported_schema(version),
+        "This backup uses an unsupported SQLite schema version."
+    );
+    let expected = Connection::open_in_memory()?;
+    expected.pragma_update(None, "foreign_keys", "ON")?;
+    apply_migrations(&expected, 0, version)?;
+    ensure!(
+        schema(connection)? == schema(&expected)?,
+        "The SQLite schema does not match NoteHelena."
+    );
+    check_integrity(connection, version)
+}
+
+pub(crate) fn prepare_restored_database(
+    path: &Path,
+    source_version: usize,
+) -> anyhow::Result<usize> {
+    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    verify_snapshot(&connection, source_version)?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    let transaction = connection.transaction()?;
+    apply_migrations(&transaction, source_version, MIGRATIONS.len())?;
+    transaction.execute(
+        "INSERT INTO activity_fts(activity_fts,rank) VALUES ('integrity-check',1)",
+        [],
+    )?;
+    check_integrity(&transaction, MIGRATIONS.len())?;
+    transaction.commit()?;
+    connection.pragma_update(None, "journal_mode", "DELETE")?;
+    connection.close().map_err(|(_, error)| error)?;
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
+    Ok(MIGRATIONS.len())
 }
 
 fn backup_before_migration(
@@ -174,23 +267,8 @@ fn backup_before_migration(
     let file = tempfile::NamedTempFile::new_in(backups)?;
     let mut destination =
         Connection::open_with_flags(file.path(), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    {
-        let backup = Backup::new(source, &mut destination)?;
-        if !matches!(backup.step(-1)?, StepResult::Done) {
-            return Err("The database is busy. Retry the schema upgrade.".into());
-        }
-    }
-    // Publish a self-contained database with no external WAL sidecar.
-    destination.pragma_update(None, "journal_mode", "DELETE")?;
-    let integrity: String =
-        destination.pragma_query_value(None, "integrity_check", |row| row.get(0))?;
-    let version: usize = destination.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    let foreign_key_error = destination
-        .prepare("PRAGMA foreign_key_check")?
-        .exists([])?;
-    if integrity != "ok" || version != source_version || foreign_key_error {
-        return Err("The recovery backup failed verification".into());
-    }
+    copy_snapshot(source, &mut destination)?;
+    check_integrity(&destination, source_version)?;
     destination.close().map_err(|(_, error)| error)?;
     file.as_file().sync_all()?;
     file.persist_noclobber(backups.join(format!(

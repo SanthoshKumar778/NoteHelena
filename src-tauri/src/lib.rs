@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod dashboard;
 pub mod goals;
 pub mod habits;
