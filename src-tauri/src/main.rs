@@ -4,6 +4,7 @@ use notehelena::{
     dashboard::{DashboardOverview, Grain},
     goals::{Goal, GoalInput, GoalUpdate},
     habits::{Habit, HabitDay, HabitInput, LogStatus},
+    history::{HistoryFilter, HistoryOptions, HistoryPage, TagInput},
     journal::{Activity, ActivityInput, JournalError},
     productivity_error::ProductivityError,
     reports::{ActivityReport, ReportRequest},
@@ -274,6 +275,42 @@ async fn habit_history(
     .await
 }
 
+#[tauri::command]
+async fn history_options(app: AppHandle) -> Result<HistoryOptions, CommandError> {
+    storage_operation(app, move |storage| storage.history_options()).await
+}
+
+#[tauri::command]
+async fn search_history(
+    app: AppHandle,
+    filter: HistoryFilter,
+) -> Result<HistoryPage, CommandError> {
+    storage_operation(app, move |storage| storage.search_history(filter)).await
+}
+
+#[tauri::command]
+async fn save_history_activity(
+    app: AppHandle,
+    input: ActivityInput,
+    tag_ids: Vec<String>,
+    expected_updated_at: i64,
+) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| {
+        storage.save_history_activity(input, tag_ids, expected_updated_at)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn save_tag(app: AppHandle, input: TagInput, create: bool) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| storage.save_tag(input, create)).await
+}
+
+#[tauri::command]
+async fn delete_tag(app: AppHandle, id: String) -> Result<(), CommandError> {
+    storage_operation(app, move |storage| storage.delete_tag(&id)).await
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -325,6 +362,11 @@ fn main() {
             delete_habit,
             set_habit_log,
             habit_history,
+            history_options,
+            search_history,
+            save_history_activity,
+            save_tag,
+            delete_tag,
         ])
         .build(tauri::generate_context!())
         .expect("Unable to start the NoteHelena desktop shell")

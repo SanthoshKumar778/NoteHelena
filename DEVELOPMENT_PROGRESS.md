@@ -11,9 +11,10 @@ Percentages measure completion against each phase's scope and exit check in the 
 | Editorial redesign after Phase 3 | 100% | Coffee palette, offline assets, top navigation, all route layouts, responsive and native verification | Approval before Phase 4 |
 | 4. Dashboard and productivity overview | 100% | SQLite-backed summaries, interactive period and category charts, quick actions, and goal creation and progress | Approved |
 | 5. Analytics and reports | 100% | Preset and custom reports, activity and goal analysis, Recharts views, and CSV export | Approved |
-| 6. Goals and habits | 100% | Goal lifecycle, milestones and manual progress, dated habit schedules and streaks, corrections, and dashboard quick completion | Approval before Phase 7 |
-| 7. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
-| 8. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
+| 6. Goals and habits | 100% | Goal lifecycle, milestones and manual progress, dated habit schedules and streaks, corrections, and dashboard quick completion | Approved |
+| 7. Activity history and advanced search | 100% | Paginated activity timeline and list, combined filters and sorting, FTS5, and reusable tags | Approval before Phase 8 |
+| 8. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
+| 9. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
 
 ## Phase 0 record
 
@@ -88,5 +89,14 @@ Percentages measure completion against each phase's scope and exit check in the 
 - The TypeScript/Vite production build, Linux Tauri build and all 24 SQLite tests passed. New tests cover schema-3 migration, status and deadlines, log uniqueness and corrections, weekly streaks, pause and resume, invalid operations, and restart persistence.
 - Linux Tauri/WebKit exercised goal and habit management, dashboard quick completion, persistence after a native restart, deletion, and the minimum 580×420 layout. Analytics and CSV regression checks passed against schema 4. Chromium checked all six routes at five sizes in both themes. Native Windows/WebView2, scaling, and assistive technology remain unverified.
 - The Phase 6 commit containing this record captures the verified tree. The starting commit was `f7a80c4b46989b5a30575f5fa78b43582bb43045`.
+
+## Phase 7 record
+
+- Added the journal archive with timeline and list layouts, date grouping, incremental loading, record details, and activity editing and deletion. The history workspace retains its search, filters, and view when navigating away and back. Successful writes refresh affected calendar, dashboard, and analytics data.
+- Added debounced prefix search across titles, descriptions, categories, and tags. Date, category, completion, and multiple tag filters can be combined. The four sort options are newest, oldest, title, and recently edited.
+- Schema 5 backs up and migrates existing profiles, backfills an FTS5 index, and keeps search synchronized in the same transaction as source changes. Tags support create, rename, delete, and assignment. Unique keys prevent duplicate names, foreign keys clean up associations, and a stale history edit cannot overwrite a newer activity.
+- The TypeScript and Vite production build, Linux Tauri build, and all 29 Rust/SQLite tests passed. New tests check inclusive leap-day ranges, combined filters, special characters, atomic writes, index synchronization after edits and cascades, migration, and restart persistence. SQLite used the date and FTS5 indexes in the tested plans. Four sorts paged through 1,000 matches each in a database of 12,000 activities.
+- Linux Tauri/WebKit verified upgrade, list and timeline switching, historical details, tag management, combined filters, editing from history and the calendar, deletion, restart persistence, and the populated 580×420 layout in both themes. A native test exposed a stale-tag race, which was fixed by blocking activity edits while tag changes commit. Analytics and CSV regression checks passed on schema 5. Chromium checked all six routes at five sizes, both themes, and both navigation modes. Native Windows/WebView2, scaling, and assistive technology remain unverified.
+- The Phase 7 commit containing this record captures the verified tree. The starting commit was `c9e6d21d2a0f530fe445487cce0868f749f80d6f`. Phase 8 storage and recovery awaits approval.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.

@@ -22,8 +22,8 @@ pub struct ActivityInput {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
-    id: String,
-    title: String,
+    pub(crate) id: String,
+    pub(crate) title: String,
     description: String,
     date: String,
     category: String,
@@ -32,7 +32,7 @@ pub struct Activity {
     time_zone: Option<String>,
     completed: bool,
     created_at: i64,
-    updated_at: i64,
+    pub(crate) updated_at: i64,
 }
 
 #[derive(Debug)]
@@ -93,7 +93,7 @@ fn time(value: &str) -> Result<NaiveTime, JournalError> {
         .ok_or(JournalError::Invalid("Use a valid start and end time."))
 }
 
-fn id(value: &str) -> Result<Uuid, JournalError> {
+pub(crate) fn id(value: &str) -> Result<Uuid, JournalError> {
     Uuid::parse_str(value).map_err(|_| JournalError::Invalid("Invalid activity ID."))
 }
 
@@ -161,69 +161,8 @@ impl Storage {
         input: ActivityInput,
         create: bool,
     ) -> Result<Activity, JournalError> {
-        let id = id(&input.id)?.to_string();
-        let day = date(&input.date)?;
-        if day.year() > 9998 {
-            return Err(JournalError::Invalid(
-                "Choose an activity date before year 9999.",
-            ));
-        }
-        let title = input.title.trim();
-        let category = input.category.trim();
-        if !(1..=160).contains(&title.chars().count()) {
-            return Err(JournalError::Invalid(
-                "Enter a title of 1 to 160 characters.",
-            ));
-        }
-        if input.description.chars().count() > 10_000
-            || category.chars().count() > 80
-            || [title, category, input.description.as_str()]
-                .iter()
-                .any(|field| field.contains('\0'))
-        {
-            return Err(JournalError::Invalid("Use a description of up to 10,000 characters and a category of up to 80 characters without null characters."));
-        }
-
-        let schedule = schedule(&input, day)?;
-        let (start_date, end_date, start_at, end_at, zone) = match &schedule {
-            Schedule::AllDay { end } => (
-                Some(input.date.as_str()),
-                Some(end.as_str()),
-                None,
-                None,
-                None,
-            ),
-            Schedule::Timed { start, end, zone } => {
-                (None, None, Some(*start), Some(*end), Some(zone.name()))
-            }
-        };
-
-        let now = Utc::now().timestamp_millis();
         let transaction = self.connection.transaction()?;
-        let changed = transaction.execute(
-            "INSERT INTO calendar_events (id, title, description, activity_date, category, completed,
-                 start_date, end_date, start_at, end_at, time_zone, created_at, updated_at)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12
-             WHERE ?13 OR EXISTS (SELECT 1 FROM calendar_events WHERE id = ?1)
-             ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description,
-                activity_date = excluded.activity_date, category = excluded.category,
-                completed = excluded.completed, start_date = excluded.start_date, end_date = excluded.end_date,
-                start_at = excluded.start_at, end_at = excluded.end_at, time_zone = excluded.time_zone,
-                updated_at = max(calendar_events.updated_at, excluded.updated_at)",
-            params![id, title, input.description, input.date, category, input.completed, start_date,
-                end_date, start_at, end_at, zone, now, create],
-        )?;
-        if changed == 0 {
-            return Err(JournalError::NotFound);
-        }
-        let activity = transaction
-            .query_row(
-                &format!("SELECT {FIELDS} FROM calendar_events WHERE id = ?1"),
-                [&id],
-                read_activity,
-            )
-            .optional()?
-            .ok_or(JournalError::NotFound)?;
+        let activity = write_activity(&transaction, input, create)?;
         transaction.commit()?;
         Ok(activity)
     }
@@ -234,6 +173,76 @@ impl Storage {
             .execute("DELETE FROM calendar_events WHERE id = ?1", [id])?;
         Ok(())
     }
+}
+
+pub(crate) fn write_activity(
+    transaction: &rusqlite::Transaction<'_>,
+    input: ActivityInput,
+    create: bool,
+) -> Result<Activity, JournalError> {
+    let id = id(&input.id)?.to_string();
+    let day = date(&input.date)?;
+    if day.year() > 9998 {
+        return Err(JournalError::Invalid(
+            "Choose an activity date before year 9999.",
+        ));
+    }
+    let title = input.title.trim();
+    let category = input.category.trim();
+    if !(1..=160).contains(&title.chars().count()) {
+        return Err(JournalError::Invalid(
+            "Enter a title of 1 to 160 characters.",
+        ));
+    }
+    if input.description.chars().count() > 10_000
+        || category.chars().count() > 80
+        || [title, category, input.description.as_str()]
+            .iter()
+            .any(|field| field.contains('\0'))
+    {
+        return Err(JournalError::Invalid("Use a description of up to 10,000 characters and a category of up to 80 characters without null characters."));
+    }
+
+    let schedule = schedule(&input, day)?;
+    let (start_date, end_date, start_at, end_at, zone) = match &schedule {
+        Schedule::AllDay { end } => (
+            Some(input.date.as_str()),
+            Some(end.as_str()),
+            None,
+            None,
+            None,
+        ),
+        Schedule::Timed { start, end, zone } => {
+            (None, None, Some(*start), Some(*end), Some(zone.name()))
+        }
+    };
+
+    let now = Utc::now().timestamp_millis();
+    let changed = transaction.execute(
+        "INSERT INTO calendar_events (id, title, description, activity_date, category, completed,
+             start_date, end_date, start_at, end_at, time_zone, created_at, updated_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12
+         WHERE ?13 OR EXISTS (SELECT 1 FROM calendar_events WHERE id = ?1)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description,
+            activity_date = excluded.activity_date, category = excluded.category,
+            completed = excluded.completed, start_date = excluded.start_date, end_date = excluded.end_date,
+            start_at = excluded.start_at, end_at = excluded.end_at, time_zone = excluded.time_zone,
+            updated_at = max(calendar_events.updated_at + 1, excluded.updated_at)",
+        params![id, title, input.description, input.date, category, input.completed, start_date,
+            end_date, start_at, end_at, zone, now, create],
+    )?;
+    if changed == 0 {
+        return Err(JournalError::NotFound);
+    }
+    let activity = transaction
+        .query_row(
+            &format!("SELECT {FIELDS} FROM calendar_events WHERE id = ?1"),
+            [&id],
+            read_activity,
+        )
+        .optional()?
+        .ok_or(JournalError::NotFound)?;
+    Ok(activity)
 }
 
 #[cfg(test)]

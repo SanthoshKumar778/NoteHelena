@@ -31,7 +31,7 @@ Use a layered, local hero image with directional warm light and a floating date 
 - Calendar and Daily Journal pair the month with a dated journal pane. Keep date counts, current and selected dates, save status, retry, and deletion confirmation distinct. Wrap long descriptions and form controls at minimum window width.
 - Analytics shows recent activity counts and completion derived from the existing journal. Use real values with text equivalents for progress indicators. Chart axes and bars appear only where activity data supports them.
 - Goals and Habits uses separate milestone and check-in areas with explicit empty states until their workflows are implemented.
-- Activity History is a date-grouped journal timeline for the latest 30 days. Preserve clear date and completion labels. Audit history and full-text search are future work.
+- Activity History uses a dated rail in Timeline and compact divided groups in List. Keep the search field and combined filters above the results, separate tag management from filtering, and retain the selected filters when opening or editing an activity. Stack dates above their records at narrow widths and keep activity status and tags readable in both themes.
 - Settings presents theme previews alongside real storage status. Keep native window behavior and native date and time controls.
 
 Keep empty, loading and error states close to their relevant action. For confirmations, retain explicit action and cancellation controls. Target WCAG 2.2 AA contrast, make keyboard focus visible on interactive elements, and use text or a distinct shape alongside color to convey state. Verify both themes and navigation modes at the supported minimum window size and on a maximized desktop.

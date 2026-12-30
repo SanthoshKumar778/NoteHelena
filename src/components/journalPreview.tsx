@@ -1,29 +1,7 @@
-import { BookOpen } from "lucide-react";
-import type { ReactNode } from "react";
 import type { Activity } from "../lib/journal";
-import type { JournalOverview } from "../lib/journalOverview";
 import { recorded, type Counts } from "../lib/productivity";
 import { formatDate } from "../pages/calendar/dates";
-import { Button } from "./controls";
-import { Badge, EmptyState } from "./surfaces";
-
-export function JournalPreview({
-  result, retry, children,
-}: { result: JournalOverview; retry: () => void; children: (entries: Activity[]) => ReactNode }) {
-  if (result.status === "ready") return children(result.entries);
-  if (result.status === "desktop") {
-    return <EmptyState icon={BookOpen} title="Desktop journal" description="Open NoteHelena on your desktop to see your saved activities." />;
-  }
-  if (result.status === "error") {
-    return (
-      <div className="space-y-3 py-3">
-        <p role="alert" className="inline-alert">{result.message}</p>
-        <Button onClick={retry}>Retry loading</Button>
-      </div>
-    );
-  }
-  return <p role="status" className="py-4 text-sm text-muted">Loading journal activities…</p>;
-}
+import { Badge } from "./surfaces";
 
 export function ActivityPreviewList({
   entries, showDate = false,

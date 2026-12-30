@@ -4,15 +4,14 @@ import { BookOpen, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/controls";
 import { Badge, EmptyState, PageIntro, Panel } from "../../components/surfaces";
-import { dayOrder } from "../../lib/journalOverview";
-import { deleteActivity, type Activity } from "../../lib/journal";
+import { dayOrder, deleteActivity, type Activity } from "../../lib/journal";
 import { ActivityEditor } from "./ActivityEditor";
 import { calendarMonth, formatDate, todayKey } from "./dates";
 import { MonthView } from "./MonthView";
 import { useActivityDraft } from "./useActivityDraft";
 import { useMonthActivities } from "./useMonthActivities";
 
-export function CalendarPage({ active, addRequest, onChange }: { active: boolean; addRequest: number; onChange: () => void }) {
+export function CalendarPage({ active, addRequest, historyRevision, onChange }: { active: boolean; addRequest: number; historyRevision: number; onChange: () => void }) {
   const [selected, setSelected] = useState(todayKey);
   const [working, setWorking] = useState(false);
   const transition = useRef(false);
@@ -21,13 +20,19 @@ export function CalendarPage({ active, addRequest, onChange }: { active: boolean
   const [operationError, setOperationError] = useState<string>();
   const month = calendarMonth(selected);
   const available = isTauri();
-  const { result, patch, retry } = useMonthActivities(month.start, month.end, available);
+  const { result, patch, retry } = useMonthActivities(month.start, month.end, available, historyRevision);
   const onCommit = useCallback((activity: Activity) => {
     patch(activity.id, activity);
     onChange();
   }, [onChange, patch]);
   const journal = useActivityDraft(onCommit);
-  const { draft, dirty, saving, flush, begin } = journal;
+  const { draft, dirty, saving, flush, begin, discard } = journal;
+  const seenHistoryRevision = useRef(historyRevision);
+  useEffect(() => {
+    if (seenHistoryRevision.current === historyRevision) return;
+    seenHistoryRevision.current = historyRevision;
+    if (!dirty && !saving && draft && !draft.isNew) discard();
+  }, [historyRevision, dirty, saving, draft, discard]);
 
   const { entries, counts } = useMemo(() => {
     const counts = new Map<string, number>();

@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_calendar_events.sql"),
     include_str!("../migrations/003_goals.sql"),
     include_str!("../migrations/004_goals_habits.sql"),
+    include_str!("../migrations/005_activity_search.sql"),
 ];
 
 type StorageResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -139,9 +140,9 @@ fn migrate(connection: &mut Connection, backups: &Path) -> StorageResult<()> {
         return Ok(());
     }
     if current > 0 {
-        // The first three schemas contain no attachment references. A later
+        // The first four schemas contain no attachment references. A later
         // schema with attachment references needs a full profile backup.
-        if current > 3 {
+        if current > 4 {
             return Err(
                 "A verified profile backup is required before upgrading this schema".into(),
             );
@@ -215,7 +216,7 @@ mod tests {
         assert!(root.path().join("backups").is_dir());
         assert!(root.path().join("exports").is_dir());
         assert!(profile.join("notehelena.sqlite3").is_file());
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
         for (pragma, expected) in [("foreign_keys", 1), ("synchronous", 2)] {
             let value: i32 = storage
                 .connection
@@ -255,7 +256,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(data, "42");
-        assert_eq!(reopened.schema_version().unwrap(), 4);
+        assert_eq!(reopened.schema_version().unwrap(), 5);
     }
 
     #[test]
@@ -277,7 +278,7 @@ mod tests {
         drop(old);
 
         let storage = Storage::open(root.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
         let backups = root.path().join("backups");
         let backup = fs::read_dir(&backups)
             .unwrap()
@@ -322,7 +323,7 @@ mod tests {
             VALUES ('fixture', 'Previous entry', '', '2024-02-29', '', 1, '2024-02-29', '2024-03-01', 1, 1)", []).unwrap();
         drop(old);
         let storage = Storage::open(root.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
         assert_eq!(
             storage
                 .list_activities("2024-02-29", "2024-03-01")
@@ -355,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn v3_preserves_completed_goals_and_milestones_in_schema_four() {
+    fn v3_preserves_completed_goals_and_milestones() {
         let root = tempfile::tempdir().unwrap();
         let id = Uuid::new_v4().to_string();
         let profile = root.path().join("profiles").join(&id);
@@ -376,7 +377,7 @@ mod tests {
         drop(old);
         let storage = Storage::open(root.path()).unwrap();
         let goals = storage.list_goals().unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
         assert!(goals[0].completed && goals[0].milestones[0].completed);
         assert_eq!(goals[0].progress, 100);
         assert_eq!(storage.goal_achievements(&goal).unwrap(), [1735776000000]);

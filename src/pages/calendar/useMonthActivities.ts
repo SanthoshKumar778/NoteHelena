@@ -6,7 +6,7 @@ type MonthResult =
   | { start: string; state: "error"; message: string }
   | { start: string; state: "ready"; end: string; activities: Activity[] };
 
-export function useMonthActivities(start: string, end: string, available: boolean) {
+export function useMonthActivities(start: string, end: string, available: boolean, historyRevision: number) {
   const [result, setResult] = useState<MonthResult>({ start, state: "loading" });
   const [revision, setRevision] = useState(0);
   const pendingChanges = useRef<Map<string, Activity | null> | null>(null);
@@ -40,7 +40,7 @@ export function useMonthActivities(start: string, end: string, available: boolea
       watching = false;
       if (pendingChanges.current === changes) pendingChanges.current = null;
     };
-  }, [available, start, end, revision]);
+  }, [available, start, end, revision, historyRevision]);
 
   const patch = useCallback((id: string, activity: Activity | null) => {
     pendingChanges.current?.set(id, activity);

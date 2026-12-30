@@ -21,6 +21,11 @@ fn main() {
             "delete_habit",
             "set_habit_log",
             "habit_history",
+            "history_options",
+            "search_history",
+            "save_history_activity",
+            "save_tag",
+            "delete_tag",
         ]),
     ))
     .expect("Unable to build NoteHelena's Tauri application context");

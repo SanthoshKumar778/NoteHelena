@@ -24,14 +24,14 @@ Use a single app instance and a Rust profile-operation gate. Ordinary writes are
 | Calendar and Daily Journal | Local-date journal entries, all-day and timed events, and journal attachments |
 | Analytics and Reports | Date-range summaries and chart-ready aggregates over committed data |
 | Goals and Habits | Goal lifecycle, milestones and recorded achievements, plus versioned habit schedules, daily logs and streaks |
-| Activity History and Search | Local activity events and full-text search across journals, calendar events, and goal and habit text |
+| Activity History and Search | Saved journal activities, timeline and list views, combined filters, shared activity tags, and local full-text search |
 | Storage and Settings | User preferences, storage health, backup scheduling, manual backup, and restore |
 
-Dashboard and reports query Rust services for projections. SQLite remains the source of truth. Use cursor-based pagination for history and search. Display saved state only after Rust confirms a commit. Recoverable failures preserve the current form and tell the user how to retry.
+Dashboard and reports query Rust services for projections. SQLite remains the source of truth. History uses cursor-based pagination and queries a local FTS5 index with optional date, category, completion, and tag filters. It reuses the journal’s activity validation and write path. React holds the search and view state within a session and invalidates relevant queries when a write commits. Display saved state only after Rust confirms a commit. Recoverable failures preserve the current form and tell the user how to retry.
 
 ## Planned repository layout
 
-Keep the existing checkout and README. Put the Vite app at the repository root, with feature screens under `src/features/`, shared UI under `src/components/`, and typed IPC clients under `src/lib/`. Put Rust application services, persistence, and Tauri commands under `src-tauri/src/`, with versioned migrations under `src-tauri/migrations/`.
+Keep the existing checkout and README. Put the Vite app at the repository root, with feature screens under `src/pages/`, shared UI under `src/components/`, and typed IPC clients under `src/lib/`. Put Rust application services, persistence, and Tauri commands under `src-tauri/src/`, with versioned migrations under `src-tauri/migrations/`.
 
 See [database design](database-design.md), [storage and backup](storage-and-backup-design.md), [UI guidelines](ui-design-guidelines.md), [testing strategy](testing-strategy.md), and [roadmap](development-roadmap.md).
 

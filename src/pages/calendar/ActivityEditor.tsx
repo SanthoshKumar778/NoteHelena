@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button } from "../../components/controls";
 import type { ActivityInput } from "../../lib/journal";
 
@@ -5,7 +6,7 @@ const field = "entry-field";
 const label = "grid min-w-0 gap-1.5 text-sm font-medium";
 
 export function ActivityEditor({
-  input, change, close, discard, busy, saving, dirty, isNew, error,
+  input, change, close, discard, busy, saving, dirty, isNew, error, children,
 }: {
   input: ActivityInput;
   change: (patch: Partial<ActivityInput>) => void;
@@ -16,6 +17,7 @@ export function ActivityEditor({
   dirty: boolean;
   isNew: boolean;
   error?: string;
+  children?: ReactNode;
 }) {
   const status = saving ? "Saving…" : dirty ? "Unsaved changes" : isNew ? "New draft" : "Saved";
   return (
@@ -67,6 +69,7 @@ export function ActivityEditor({
             onChange={(event) => change({ completed: event.target.checked })} />
           Completed
         </label>
+        {children}
       </fieldset>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={busy || (!dirty && isNew)}>

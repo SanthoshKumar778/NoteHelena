@@ -17,8 +17,10 @@ Use a bundled SQLite build with FTS5 and the Online Backup API. Require foreign-
 | attachments | UUID, journal foreign key, display filename, byte size, SHA-256 digest, import instant. Cascade metadata on journal deletion. |
 | activity_events | UUID, occurred instant, operation, entity type and UUID. Keep this historical reference after entity deletion. Omit journal text and attachment contents. |
 | settings | Unique key and validated typed value encoded as JSON. Path-dependent backup preferences are revalidated after restore. |
-| search_documents | Integer row ID, entity type and UUID with a unique constraint, title and body |
-| search_fts | FTS5 index over search document title and body, with row IDs matching search_documents |
+| tags | UUID, display name, and unique normalized name key. |
+| activity_tags | Activity and tag foreign keys as a composite key. Cascade on deletion of either parent. |
+| activity_search_documents | Stable integer row ID, unique activity foreign key, title, description, category, and combined tag text. Cascade on activity deletion. |
+| activity_fts | External-content FTS5 index over the text fields of activity_search_documents. |
 
 Index calendar ranges by representation and start, completions by date, attachments by journal ID, milestones by goal and position, and activity by descending instant and ID. Maintain search documents and their FTS index in the entity transaction, including removal on delete. Treat search data as rebuildable from canonical rows. Escape user terms for FTS syntax and bind values as SQL parameters.
 
@@ -29,6 +31,16 @@ Calendar queries use half-open windows and convert timed range boundaries from l
 The daily journal lists dated `calendar_events` rows. Multiple rows may share an activity date. The date remains fixed when the device changes time zone. The calendar reads a half-open range on the indexed activity date, fetches once per displayed month, and updates the visible counts from committed writes. The unique `journal_entries` row remains reserved for day-level journal text.
 
 Timed activities require two times in increasing order on the same local date. Rust resolves them to UTC using the recording time zone and rejects nonexistent and ambiguous wall times. Their displayed times use that recording zone. Leaving both times blank creates a one-day all-day activity. The start and end indexes preserve the chronological model for future range queries. Client-generated UUIDs identify creation retries, and a retry updates the same record. An edit requires the record to exist.
+
+## Activity history and search
+
+Schema 5 backfills one search document per existing journal activity. Database triggers synchronize the documents and external-content index when activities or tag assignments change, and when tags are renamed or deleted. The journal row and tag links remain authoritative. The stable integer document IDs do not depend on the journal table’s SQLite row IDs.
+
+Tags use trimmed display names and a unique Unicode lowercase key. An activity can have up to 32 assigned tags. Assignment updates reuse the journal validation and commit activity fields and tag links together. History edits verify the activity’s last update before writing. Deleting a tag removes its links but preserves the activities.
+
+Rust validates and binds all values for history queries. FTS5 uses Unicode tokenization with diacritic folding. Search splits text into alphanumeric terms, treats each as a prefix, and requires every term to match somewhere in the searchable fields. A blank term browses the archive. A punctuation-only term returns no matches. Date bounds are inclusive and use the stored local activity date, and a multi-tag filter requires every selected tag.
+
+Queries return up to 40 rows and a cursor keyed by the selected sort columns plus the activity UUID. Chronological views order by local date, start time, and creation time. Indexes support chronological, category, title, and last-edited ordering, plus tag lookups. The archive includes all saved journal activities. The planned activity audit has its own scope.
 
 ## Dashboard and productivity
 
@@ -56,6 +68,6 @@ A streak counts consecutive scheduled completions. Unscheduled or paused days do
 
 ## Migrations and recovery
 
-Track the schema version in SQLite and apply numbered migrations transactionally. Capture a verified recovery backup before upgrading an existing profile. Upgrades from schemas 1, 2, and 3 use the SQLite Online Backup API and verify the self-contained database before publishing the recovery file. Profiles that have attachment references will require a verified full-profile backup before an upgrade. Reject unsupported newer schema versions with a clear recovery path. On failure preserve the existing profile and report the failing version. Include each released schema as a migration test fixture. After restore, check integrity, foreign keys, and attachment references, and rebuild search if needed.
+Track the schema version in SQLite and apply numbered migrations transactionally. Capture a verified recovery backup before upgrading an existing profile. Upgrades from schemas 1 through 4 use the SQLite Online Backup API and verify the self-contained database before publishing the recovery file. Profiles that have attachment references will require a verified full-profile backup before an upgrade. Reject unsupported newer schema versions with a clear recovery path. On failure preserve the existing profile and report the failing version. Include each released schema as a migration test fixture. After restore, check integrity, foreign keys, and attachment references, and rebuild search if needed.
 
 See [architecture](architecture.md) and [storage and backup](storage-and-backup-design.md).

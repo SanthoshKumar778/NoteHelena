@@ -38,3 +38,7 @@ export function saveActivity(input: ActivityInput, create: boolean) {
 export function deleteActivity(id: string) {
   return journalCommand<void>("delete_activity", { id });
 }
+
+export function dayOrder(a: Activity, b: Activity) {
+  return a.startTime.localeCompare(b.startTime) || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+}

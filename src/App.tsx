@@ -5,19 +5,19 @@ import { AppShell } from "./layout/AppShell";
 import { currentPage } from "./layout/navigation";
 import { useTheme } from "./lib/preferences";
 import { getStorageStatus } from "./lib/storage";
-import { useJournalOverview } from "./lib/journalOverview";
 import { getDashboardOverview, useProductivityQuery, type Grain } from "./lib/productivity";
 import { ActivityHistory } from "./pages/ActivityHistory";
 import { Analytics } from "./pages/Analytics";
 import { Goals } from "./pages/Goals";
 import { CalendarPage } from "./pages/calendar/CalendarPage";
 import { Dashboard } from "./pages/Dashboard";
-import { shiftDay, todayKey } from "./pages/calendar/dates";
+import { todayKey } from "./pages/calendar/dates";
 import { Settings, type StorageState } from "./pages/Settings";
 
 export default function App() {
   const [page, setPage] = useState(currentPage);
   const [visitedCalendar, setVisitedCalendar] = useState(() => currentPage().id === "calendar");
+  const [visitedHistory, setVisitedHistory] = useState(() => currentPage().id === "activity");
   const [storage, setStorage] = useState<StorageState>(() =>
     isTauri() ? { state: "loading" } : { state: "browser" },
   );
@@ -25,6 +25,11 @@ export default function App() {
   const [today, setToday] = useState(todayKey);
   const [journalRevision, setJournalRevision] = useState(0);
   const onJournalChange = useCallback(() => setJournalRevision((revision) => revision + 1), []);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const onHistoryChange = useCallback(() => {
+    setHistoryRevision((revision) => revision + 1);
+    onJournalChange();
+  }, [onJournalChange]);
   const [goalRevision, setGoalRevision] = useState(0);
   const [habitRevision, setHabitRevision] = useState(0);
   const onHabitChange = () => setHabitRevision((revision) => revision + 1);
@@ -36,7 +41,6 @@ export default function App() {
   const loadDashboard = useCallback(() => getDashboardOverview(today, anchor, grain), [today, anchor, grain]);
   const dashboard = useProductivityQuery(loadDashboard, page.id === "dashboard", journalRevision + goalRevision);
   const explorer = { today, anchor, grain, setAnchor, setGrain, ...dashboard };
-  const history = useJournalOverview(shiftDay(today, -29), shiftDay(today, 1), page.id === "activity", journalRevision);
 
   function addTodayActivity() {
     setActivityRequest((request) => request + 1);
@@ -54,6 +58,7 @@ export default function App() {
     function onHashChange() {
       const next = currentPage();
       if (next.id === "calendar") setVisitedCalendar(true);
+      if (next.id === "activity") setVisitedHistory(true);
       setPage(next);
     }
     window.addEventListener("hashchange", onHashChange);
@@ -82,10 +87,10 @@ export default function App() {
       {storage.state === "error" && page.id !== "settings" && (
         <p role="alert" className="inline-alert mb-4">{storage.message}</p>
       )}
-      {visitedCalendar && <CalendarPage active={page.id === "calendar"} addRequest={activityRequest} onChange={onJournalChange} />}
+      {visitedCalendar && <CalendarPage active={page.id === "calendar"} addRequest={activityRequest} historyRevision={historyRevision} onChange={onJournalChange} />}
       {page.id === "dashboard" && <Dashboard {...explorer} onAddActivity={addTodayActivity} onGoalSaved={onGoalChange} habitRevision={habitRevision} onHabitChange={onHabitChange} />}
       {page.id === "analytics" && <Analytics today={today} revision={journalRevision + goalRevision} />}
-      {page.id === "activity" && <ActivityHistory today={today} {...history} />}
+      {visitedHistory && <ActivityHistory active={page.id === "activity"} revision={journalRevision} onChange={onHistoryChange} />}
       {page.id === "goals" && <Goals today={today} revision={goalRevision} onChange={onGoalChange} habitRevision={habitRevision} onHabitChange={onHabitChange} />}
       {page.id === "settings" && <Settings theme={theme} setTheme={setTheme} storage={storage} />}
     </AppShell>
