@@ -32,7 +32,7 @@ export default function App() {
   const [grain, setGrain] = useState<Grain>("week");
   const anchor = chosenDate && chosenDate <= today ? chosenDate : today;
   const loadDashboard = useCallback(() => getDashboardOverview(today, anchor, grain), [today, anchor, grain]);
-  const dashboard = useProductivityQuery(loadDashboard, page.id === "dashboard" || page.id === "analytics", journalRevision + goalRevision);
+  const dashboard = useProductivityQuery(loadDashboard, page.id === "dashboard", journalRevision + goalRevision);
   const explorer = { today, anchor, grain, setAnchor, setGrain, ...dashboard };
   const history = useJournalOverview(shiftDay(today, -29), shiftDay(today, 1), page.id === "activity", journalRevision);
 
@@ -82,7 +82,7 @@ export default function App() {
       )}
       {visitedCalendar && <CalendarPage active={page.id === "calendar"} addRequest={activityRequest} onChange={onJournalChange} />}
       {page.id === "dashboard" && <Dashboard {...explorer} onAddActivity={addTodayActivity} onGoalSaved={onGoalChange} />}
-      {page.id === "analytics" && <Analytics {...explorer} />}
+      {page.id === "analytics" && <Analytics today={today} revision={journalRevision + goalRevision} />}
       {page.id === "activity" && <ActivityHistory today={today} {...history} />}
       {page.id === "goals" && <Goals revision={goalRevision} onChange={onGoalChange} />}
       {page.id === "settings" && <Settings theme={theme} setTheme={setTheme} storage={storage} />}

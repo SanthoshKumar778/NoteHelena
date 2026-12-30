@@ -10,6 +10,8 @@ fn main() {
             "list_goals",
             "create_goal",
             "set_goal_progress",
+            "get_activity_report",
+            "export_activity_report",
         ]),
     ))
     .expect("Unable to build NoteHelena's Tauri application context");

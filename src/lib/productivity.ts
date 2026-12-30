@@ -38,7 +38,7 @@ export type QueryResult<T> =
   | { status: "error"; message: string }
   | { status: "ready"; data: T };
 
-async function productivityCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+export async function productivityCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);
   } catch (error) {

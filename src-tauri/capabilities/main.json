@@ -13,6 +13,8 @@
     "allow-list-goals",
     "allow-create-goal",
     "allow-set-goal-progress",
+    "allow-get-activity-report",
+    "allow-export-activity-report",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy",

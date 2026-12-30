@@ -38,6 +38,16 @@ The current day, Sunday-start week and calendar month use recorded local dates. 
 
 Schema 3 adds goals and milestones. Marking milestones complete or reopening them updates the parent goal status in the same transaction. A goal without milestones can be completed manually. Milestone progress is the completed milestone count over the total number of milestones.
 
+## Analytics and CSV reports
+
+Reports reuse the dashboard’s daily and category aggregates. Presets include day, Sunday-start week, calendar month, and calendar year. Custom ranges include both selected dates. Current periods stop at today and compare the same elapsed time in the previous preset where possible. Historical presets compare whole periods. Custom selections compare the immediately preceding range of the same length where supported.
+
+A date with at least one recorded activity counts as active. Consistency is the number of active dates over the number of selected dates. Streaks count consecutive active dates, productive days rank by completions, and weekday activity is normalized by how often each weekday occurs in the selected range. Completion rates use completed over recorded and remain unavailable for empty ranges.
+
+Goal achievements use currently completed goals. Milestone-based goals use the last completed milestone timestamp, and goals without milestones use their recorded status update timestamp. These instants are converted to the report time zone before grouping by date. Reopened goals leave the achievement series because the existing schema stores current status.
+
+CSV reports are generated in Rust from a fresh report snapshot. The app writes a UTF-8 file in its local exports folder, with inclusive date labels and summary, category, trend, weekly, monthly, and available goal achievement rows. CSV escaping preserves multiline labels and protects spreadsheet readers from formula-like labels. Each successful export publishes a distinct file after writing and syncing it.
+
 ## Migrations and recovery
 
 Track the schema version in SQLite and apply numbered migrations transactionally. Capture a verified recovery backup before upgrading an existing profile. Upgrades from schemas 1 and 2 use the SQLite Online Backup API and verify the self-contained database before publishing the recovery file. Profiles that have attachment references will require a verified full-profile backup before an upgrade. Reject unsupported newer schema versions with a clear recovery path. On failure preserve the existing profile and report the failing version. Include each released schema as a migration test fixture. After restore, check integrity, foreign keys, and attachment references, and rebuild search if needed.

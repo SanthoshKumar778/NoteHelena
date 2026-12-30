@@ -3,13 +3,11 @@ import { lazy, Suspense } from "react";
 import { Button, Tooltip } from "../../components/controls";
 import { ProductivityContent } from "../../components/ProductivityContent";
 import { Panel } from "../../components/surfaces";
-import { recorded, type DashboardOverview, type Grain, type Period, type QueryResult } from "../../lib/productivity";
-import { calendarMonth, shiftDay, shiftMonth } from "../calendar/dates";
+import { recorded, type DashboardOverview, type Grain, type QueryResult } from "../../lib/productivity";
+import { formatPeriod, shiftPeriod, startOfPeriod } from "./ranges";
 
 const TrendChart = lazy(() => import("./ProductivityCharts").then((module) => ({ default: module.TrendChart })));
 const CategoryChart = lazy(() => import("./ProductivityCharts").then((module) => ({ default: module.CategoryChart })));
-const dateLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-
 export type ExplorerProps = {
   today: string;
   anchor: string;
@@ -21,29 +19,12 @@ export type ExplorerProps = {
   retry: () => void;
 };
 
-function startOf(date: string, grain: Grain) {
-  if (grain === "month") return calendarMonth(date).start;
-  if (grain === "week") return shiftDay(date, -new Date(`${date}T00:00:00Z`).getUTCDay());
-  return date;
-}
-
-function move(date: string, grain: Grain, direction: -1 | 1) {
-  const shifted = grain === "month" ? shiftMonth(date, direction) : shiftDay(date, direction * (grain === "week" ? 7 : 1));
-  return shifted && shifted >= "0002-01-01" && shifted < "9999-01-01" ? shifted : null;
-}
-
-function periodLabel(period: Period) {
-  const start = new Date(`${period.start}T00:00:00Z`);
-  const end = new Date(`${period.lastDay}T00:00:00Z`);
-  return period.start === period.lastDay ? dateLabel.format(start) : dateLabel.formatRange(start, end);
-}
-
 export function PeriodExplorer({
   today, anchor, grain, setAnchor, setGrain, result, retry, showStatus = true,
 }: ExplorerProps & { showStatus?: boolean }) {
-  const previous = move(anchor, grain, -1);
-  const next = move(anchor, grain, 1);
-  const isCurrent = startOf(anchor, grain) === startOf(today, grain);
+  const previous = shiftPeriod(anchor, grain, -1);
+  const next = shiftPeriod(anchor, grain, 1);
+  const isCurrent = startOfPeriod(anchor, grain) === startOfPeriod(today, grain);
 
   return (
     <section aria-labelledby="productivity-trends">
@@ -80,11 +61,11 @@ export function PeriodExplorer({
               <h3 id="period-comparison" className="section-title">Completion comparison</h3>
               <dl className="my-4 grid gap-2 border-b border-rule pb-3 text-sm @md:grid-cols-2">
                 <div>
-                  <dt className="font-medium">{periodLabel(current)}</dt>
+                  <dt className="font-medium">{formatPeriod(current)}</dt>
                   <dd className="mt-1 text-muted">{current.counts.completed} of {recorded(current.counts)} completed · {current.counts.pending} pending</dd>
                 </div>
                 <div>
-                  <dt className="font-medium">{periodLabel(comparison)}</dt>
+                  <dt className="font-medium">{formatPeriod(comparison)}</dt>
                   <dd className="mt-1 text-muted">{comparison.counts.completed} of {recorded(comparison.counts)} completed · {comparison.counts.pending} pending</dd>
                 </div>
               </dl>
@@ -94,7 +75,7 @@ export function PeriodExplorer({
             </Panel>
             <Panel aria-labelledby="activity-categories" className="p-[clamp(0.8rem,2.5vw,1.75rem)]">
               <h3 id="activity-categories" className="section-title">Activity by category</h3>
-              <p className="mt-1 text-sm text-muted">{periodLabel(current)}</p>
+              <p className="mt-1 text-sm text-muted">{formatPeriod(current)}</p>
               <Suspense fallback={<p role="status" className="text-sm text-muted">Loading chart…</p>}>
                 <CategoryChart key={`${current.start}/${current.lastDay}`} categories={categories} />
               </Suspense>

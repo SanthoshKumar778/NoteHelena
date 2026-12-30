@@ -74,6 +74,17 @@ pub(crate) fn load_goals(connection: &Connection, limit: i64) -> rusqlite::Resul
     Ok(goals)
 }
 
+pub(crate) fn completed_goal_times(connection: &Connection) -> rusqlite::Result<Vec<i64>> {
+    let mut query = connection.prepare_cached(
+        "SELECT coalesce(max(m.completed_at), g.updated_at)
+         FROM goals g LEFT JOIN goal_milestones m ON m.goal_id = g.id
+         WHERE g.status = 'completed'
+         GROUP BY g.id",
+    )?;
+    let rows = query.query_map([], |row| row.get(0))?;
+    rows.collect()
+}
+
 fn uuid(value: &str) -> Result<String, ProductivityError> {
     Uuid::parse_str(value)
         .map(|uuid| uuid.to_string())

@@ -5,6 +5,7 @@ use notehelena::{
     goals::{Goal, GoalInput},
     journal::{Activity, ActivityInput, JournalError},
     productivity_error::ProductivityError,
+    reports::{ActivityReport, ReportRequest},
     storage::Storage,
 };
 use serde::Serialize;
@@ -127,6 +128,13 @@ impl From<ProductivityError> for CommandError {
                 code: "productivity_record_missing",
                 message,
             },
+            ProductivityError::Export(error) => {
+                log::error!("Report export failed: {error}");
+                Self {
+                    code: "report_export_failed",
+                    message: "Could not save the CSV in the local exports folder. Check available space and folder permissions, then try again.",
+                }
+            }
             ProductivityError::Database(error) => {
                 log::error!("Productivity database operation failed: {error}");
                 Self {
@@ -174,6 +182,22 @@ async fn set_goal_progress(
     .await
 }
 
+#[tauri::command]
+async fn get_activity_report(
+    app: AppHandle,
+    request: ReportRequest,
+) -> Result<ActivityReport, CommandError> {
+    storage_operation(app, move |storage| storage.activity_report(&request)).await
+}
+
+#[tauri::command]
+async fn export_activity_report(
+    app: AppHandle,
+    request: ReportRequest,
+) -> Result<String, CommandError> {
+    storage_operation(app, move |storage| storage.export_activity_report(&request)).await
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -213,7 +237,9 @@ fn main() {
             get_dashboard_overview,
             list_goals,
             create_goal,
-            set_goal_progress
+            set_goal_progress,
+            get_activity_report,
+            export_activity_report
         ])
         .build(tauri::generate_context!())
         .expect("Unable to start the NoteHelena desktop shell")

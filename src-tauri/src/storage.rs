@@ -6,7 +6,7 @@ use std::{
     error::Error,
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::Duration,
 };
 use uuid::Uuid;
@@ -21,6 +21,7 @@ type StorageResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 pub struct Storage {
     pub(crate) connection: Connection,
+    pub(crate) exports: PathBuf,
 }
 
 impl Storage {
@@ -85,7 +86,10 @@ impl Storage {
              PRAGMA synchronous = FULL;",
         )?;
         migrate(&mut connection, &root.join("backups"))?;
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            exports: root.join("exports"),
+        })
     }
 
     pub fn schema_version(&self) -> rusqlite::Result<usize> {
@@ -98,7 +102,7 @@ impl Storage {
     }
 }
 
-fn ensure_directory(path: &Path) -> io::Result<()> {
+pub(crate) fn ensure_directory(path: &Path) -> io::Result<()> {
     reject_link(path)?;
     fs::create_dir_all(path)
 }

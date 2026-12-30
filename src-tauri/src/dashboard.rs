@@ -10,22 +10,23 @@ use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Grain {
     Day,
     Week,
     Month,
+    Year,
 }
 
 #[derive(Clone, Copy)]
-struct Range {
-    start: NaiveDate,
-    end: NaiveDate,
+pub(crate) struct Range {
+    pub(crate) start: NaiveDate,
+    pub(crate) end: NaiveDate,
 }
 
 impl Grain {
-    fn period(&self, date: NaiveDate) -> Range {
+    pub(crate) fn period(&self, date: NaiveDate) -> Range {
         let (start, end) = match self {
             Self::Day => (date, date.succ_opt().unwrap()),
             Self::Week => {
@@ -36,6 +37,10 @@ impl Grain {
                 let start = date.with_day(1).unwrap();
                 (start, start + Months::new(1))
             }
+            Self::Year => (
+                NaiveDate::from_ymd_opt(date.year(), 1, 1).unwrap(),
+                NaiveDate::from_ymd_opt(date.year() + 1, 1, 1).unwrap(),
+            ),
         };
         Range { start, end }
     }
@@ -56,7 +61,7 @@ impl Counts {
     }
 }
 
-fn sum(values: impl Iterator<Item = Counts>) -> Counts {
+pub(crate) fn sum(values: impl Iterator<Item = Counts>) -> Counts {
     values.fold(Counts::default(), |a, b| Counts {
         completed: a.completed + b.completed,
         pending: a.pending + b.pending,
@@ -101,17 +106,21 @@ pub struct DashboardOverview {
 
 const COUNTS: &str = "COUNT(*) FILTER (WHERE completed = 1), COUNT(*) FILTER (WHERE completed = 0)";
 
-fn daily_counts(
+pub(crate) fn daily_counts(
     connection: &Connection,
     range: Range,
-) -> rusqlite::Result<BTreeMap<String, Counts>> {
+) -> rusqlite::Result<BTreeMap<NaiveDate, Counts>> {
     let mut statement = connection.prepare_cached(&format!(
         "SELECT activity_date, {COUNTS} FROM calendar_events
          WHERE activity_date >= ?1 AND activity_date < ?2 GROUP BY activity_date",
     ))?;
     let rows = statement.query_map(
         params![range.start.to_string(), range.end.to_string()],
-        |row| Ok((row.get(0)?, Counts::read(row, 1)?)),
+        |row| {
+            let date: String = row.get(0)?;
+            let date = parse_local_date(&date).ok_or(rusqlite::Error::InvalidQuery)?;
+            Ok((date, Counts::read(row, 1)?))
+        },
     )?;
     rows.collect()
 }
@@ -122,12 +131,9 @@ fn period(connection: &Connection, range: Range) -> rusqlite::Result<Period> {
         .start
         .iter_days()
         .take_while(|day| *day < range.end)
-        .map(|day| {
-            let date = day.to_string();
-            DayCounts {
-                counts: counts.get(&date).copied().unwrap_or_default(),
-                date,
-            }
+        .map(|day| DayCounts {
+            counts: counts.get(&day).copied().unwrap_or_default(),
+            date: day.to_string(),
         })
         .collect();
     Ok(Period {
@@ -138,7 +144,10 @@ fn period(connection: &Connection, range: Range) -> rusqlite::Result<Period> {
     })
 }
 
-fn category_counts(connection: &Connection, range: Range) -> rusqlite::Result<Vec<CategoryCounts>> {
+pub(crate) fn category_counts(
+    connection: &Connection,
+    range: Range,
+) -> rusqlite::Result<Vec<CategoryCounts>> {
     let mut statement = connection.prepare_cached(&format!(
         "SELECT category, {COUNTS} FROM calendar_events
          WHERE activity_date >= ?1 AND activity_date < ?2
@@ -164,6 +173,23 @@ fn dashboard_date(value: &str) -> Result<NaiveDate, ProductivityError> {
         ))
 }
 
+pub(crate) fn comparison_ranges(
+    today: NaiveDate,
+    anchor: NaiveDate,
+    grain: Grain,
+) -> (Range, Range) {
+    let mut current = grain.period(anchor);
+    let mut previous = grain.period(current.start.pred_opt().unwrap());
+    let tomorrow = today.succ_opt().unwrap();
+    if current.end > tomorrow {
+        current.end = tomorrow;
+        previous.end = previous
+            .end
+            .min(previous.start + (current.end - current.start));
+    }
+    (current, previous)
+}
+
 impl Storage {
     pub fn dashboard_overview(
         &self,
@@ -181,14 +207,7 @@ impl Storage {
         let tomorrow = today_date.succ_opt().unwrap();
         let week = Grain::Week.period(today_date);
         let month = Grain::Month.period(today_date);
-        let mut current = grain.period(anchor);
-        let mut previous = grain.period(current.start.pred_opt().unwrap());
-        if current.end > tomorrow {
-            current.end = tomorrow;
-            previous.end = previous
-                .end
-                .min(previous.start + (current.end - current.start));
-        }
+        let (current, previous) = comparison_ranges(today_date, anchor, grain);
 
         let connection = self.connection.unchecked_transaction()?;
         let recent_counts = daily_counts(
@@ -198,11 +217,11 @@ impl Storage {
                 end: tomorrow,
             },
         )?;
-        let week_key = week.start.to_string();
-        let month_key = month.start.to_string();
-        let today_counts = recent_counts.get(today).copied().unwrap_or_default();
-        let this_week = sum(recent_counts.range(week_key..).map(|(_, counts)| *counts));
-        let this_month = sum(recent_counts.range(month_key..).map(|(_, counts)| *counts));
+        let today_counts = recent_counts.get(&today_date).copied().unwrap_or_default();
+        let this_week = sum(recent_counts.range(week.start..).map(|(_, counts)| *counts));
+        let this_month = sum(recent_counts
+            .range(month.start..)
+            .map(|(_, counts)| *counts));
         let all_time = connection.query_row(
             &format!("SELECT {COUNTS} FROM calendar_events"),
             [],

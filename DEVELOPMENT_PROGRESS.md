@@ -9,8 +9,8 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 2. UI design system and application shell | 100% | Shared controls and themes, six destinations, native title updates, responsive dashboard empty states, and verification | Approved |
 | 3. Calendar and daily activities | 100% | Calendar navigation, local activity CRUD, date counts, autosave, migration and verification | Approval before Phase 4 |
 | Editorial redesign after Phase 3 | 100% | Coffee palette, offline assets, top navigation, all route layouts, responsive and native verification | Approval before Phase 4 |
-| 4. Dashboard and productivity overview | 100% | SQLite-backed summaries, interactive period and category charts, quick actions, and goal creation and progress | Approval before Phase 5 |
-| 5. Habits, activity and reports | 0% | None | Habit schedules and check-ins, activity audit, FTS search, and remaining reports |
+| 4. Dashboard and productivity overview | 100% | SQLite-backed summaries, interactive period and category charts, quick actions, and goal creation and progress | Approved |
+| 5. Analytics and reports | 100% | Preset and custom reports, activity and goal analysis, Recharts views, and CSV export | Approval before Phase 6 |
 | 6. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
 | 7. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
 
@@ -68,5 +68,15 @@ Percentages measure completion against each phase's scope and exit check in the 
 - The TypeScript/Vite production build, Linux Rust desktop build, Rust formatting check, and 14 SQLite tests passed. New tests cover real aggregates, leap dates and year boundaries, mutation refresh, validation and database failure, goal persistence and milestone ownership, and recovery backup of a schema-2 profile.
 - Native Linux Tauri/WebKit testing used a disposable profile to verify empty and recovery states, quick actions, goal progress, journal CRUD and autosave, dashboard refresh, Recharts tooltips, range navigation, restart and database integrity. Chromium checked the layout at five desktop viewport sizes in both themes. Native Windows/WebView2 and assistive-technology checks remain pending.
 - The Phase 4 commit containing this record captures the verified tree. The starting commit was `7635979e098ac0a577696645466f43a0b9006773`.
+
+## Phase 5 record
+
+- Added daily, weekly, monthly, yearly, and custom reports with previous, next, and current period controls. Reused the dashboard’s Rust date and aggregation logic and existing SQLite indexes. Schema 3 continues to provide the data.
+- Added Recharts line trends, category distribution, completion comparisons, weekly and monthly summaries, goal progress, and achievement trends. Insights derive from saved data and include active-day consistency, streaks, productive days, and busiest weekday.
+- Added Rust CSV export to the local exports folder. Empty periods export a zero-count summary. CSV rows preserve quoted or multiline labels and treat formula-like labels as text. Export failures show an error and allow retry.
+- The TypeScript and Vite production build, Linux Rust desktop build, formatting check, and all 20 SQLite tests passed. New tests cover leap days, year transitions, custom dates, long ranges, goal completion time zones, empty and populated CSVs, and export errors.
+- Linux Tauri with WebKit verified dates and counts against a disposable SQLite profile, real populated charts, export failure and retry, dashboard quick-add refresh, and resizing the populated Analytics workspace. Chromium checked all six routes at five viewport sizes in both themes and both navigation densities.
+- Goal history reflects the available current status and milestone timestamps. Windows, WebView2, scaling, and native assistive technology remain unverified. Habit schedules and check-ins, audit history, and full-text search remain in the backlog.
+- The Phase 5 commit containing this record captures the verified tree. The starting commit was `f1fe5a04fd5cff06847060307f07f3091ca91c96`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.
