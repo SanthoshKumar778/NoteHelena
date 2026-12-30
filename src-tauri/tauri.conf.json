@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "NoteHelena", "width": 1000, "height": 700, "minWidth": 580, "minHeight": 420 }
+      { "label": "main", "title": "NoteHelena", "width": 1180, "height": 800, "minWidth": 580, "minHeight": 420 }
     ],
     "security": {
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420; object-src 'none'; base-uri 'none'",

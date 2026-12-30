@@ -1,6 +1,11 @@
 {
   "identifier": "main-storage",
-  "description": "Permit the main window to read local storage readiness.",
-  "windows": ["main"],
-  "permissions": ["allow-storage-status"]
+  "description": "Permit local storage readiness and native window title updates.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-storage-status",
+    "core:window:allow-set-title"
+  ]
 }

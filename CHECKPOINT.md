@@ -2,12 +2,12 @@
 
 | Field | Current state |
 | --- | --- |
-| Current phase | Phase 1 desktop foundation verified on Linux. Awaiting approval for Phase 2. |
-| Completed modules | Desktop shell and local storage foundation. Product modules remain pending. |
-| Implementation status | Tauri 2, React, TypeScript, Vite and Tailwind. Rust opens a single SQLite connection, applies the initial migration, exposes storage readiness through scoped IPC, and closes the connection on exit. |
-| Important decisions | Stable app identifier `com.notehelena.desktop`, Tauri app-local data directory, UUID-based active profile, bundled SQLite with WAL and full synchronous durability, and local diagnostic logs. |
-| Known issues and limits | Windows installer, WebView2 and native Windows path behavior still need Windows validation. This Cloud instance needed a user-local Rust toolchain and native Linux dependencies. Upgrades of existing schema versions require the planned verified recovery-backup service. |
-| Next task | After approval, begin Phase 2 journal, calendar and attachment lifecycle. |
-| Last verified commit | The Phase 1 commit containing this checkpoint records the verified tree. Its pre-implementation baseline was `b1f02600a15ad574ff33a36b3aa9cb559f16f68f`. |
+| Current phase | Phase 2 design system and application shell verified. Awaiting approval for Phase 3. |
+| Completed modules | Desktop shell, local storage foundation, shared UI controls and dashboard layout. |
+| Implementation status | Six destinations, collapsible sidebar, native titles, light and dark themes, and dashboard empty states. Settings reads real SQLite readiness. Product data and reports remain pending. |
+| Important decisions | Keep the native Tauri frame, use hash navigation for local routes, store presentation preferences in the local WebView, and keep domain data in Rust-managed SQLite. |
+| Known issues and limits | Windows native behavior and installer acceptance remain unverified. The Cloud smoke test used a workspace-local WebKitGTK setup and did not verify native assistive technology. Existing-profile upgrades still require the planned recovery-backup service. |
+| Next task | After approval, begin Phase 3 journal, calendar and attachment lifecycle. |
+| Last verified commit | The Phase 2 commit containing this checkpoint records the verified tree. The Phase 1 baseline was `821c12c5f6a91c03f0bdadb54f105c50a944d5f4`. |
 
 Update this file at every phase close with the implemented modules, verification evidence, open issues, next task, and verified commit. See [development progress](DEVELOPMENT_PROGRESS.md) for phase history.

@@ -1,34 +1,52 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
-import { getStorageStatus, type StorageStatus } from "./lib/storage";
+import { AppShell } from "./layout/AppShell";
+import { currentPage } from "./layout/navigation";
+import { useTheme } from "./lib/preferences";
+import { getStorageStatus } from "./lib/storage";
+import { Dashboard } from "./pages/Dashboard";
+import { ModulePage } from "./pages/ModulePage";
+import { Settings, type StorageState } from "./pages/Settings";
 
 export default function App() {
-  const [status, setStatus] = useState<StorageStatus>();
-  const [error, setError] = useState<string>();
+  const [page, setPage] = useState(currentPage);
+  const [storage, setStorage] = useState<StorageState>(() =>
+    isTauri() ? { state: "loading" } : { state: "browser" },
+  );
+  const { theme, setTheme } = useTheme();
 
   useEffect(() => {
+    function onHashChange() { setPage(currentPage()); }
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    const title = `${page.title} · NoteHelena`;
+    document.title = title;
+    if (isTauri()) void getCurrentWindow().setTitle(title).catch(console.error);
+  }, [page.title]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+
     let active = true;
     getStorageStatus().then(
-      (result) => { if (active) setStatus(result); },
-      (failure: Error) => { if (active) setError(failure.message); },
+      (status) => { if (active) setStorage({ state: "ready", status }); },
+      (error: Error) => { if (active) setStorage({ state: "error", message: error.message }); },
     );
     return () => { active = false; };
   }, []);
 
   return (
-    <div className="min-h-screen bg-cream text-ink">
-      <header className="bg-forest px-8 py-5 text-xl font-semibold text-cream">NoteHelena</header>
-      <main className="mx-auto max-w-3xl px-8 py-12">
-        <h1 className="text-3xl font-semibold">Local storage</h1>
-        <section className="mt-6 rounded-xl bg-sage p-6">
-          {error ? (
-            <p role="alert" className="text-error">{error}</p>
-          ) : (
-            <p role="status" className="text-muted-ink">
-              {status ? `Ready · SQLite schema ${status.schemaVersion}` : "Checking local storage…"}
-            </p>
-          )}
-        </section>
-      </main>
-    </div>
+    <AppShell page={page} theme={theme} setTheme={setTheme}>
+      {storage.state === "error" && page.id !== "settings" && (
+        <p role="alert" className="mb-4 rounded-control border border-error p-3 text-sm text-error">{storage.message}</p>
+      )}
+      {page.id === "dashboard" ? <Dashboard /> :
+        page.id === "settings" ? <Settings theme={theme} setTheme={setTheme} storage={storage} /> :
+        <ModulePage id={page.id} icon={page.icon} />}
+    </AppShell>
   );
 }

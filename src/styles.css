@@ -1,11 +1,88 @@
 @import "tailwindcss";
 
-@theme {
-  --color-forest: #173d31;
-  --color-sage: #dce8dc;
-  --color-cream: #faf6ea;
-  --color-ink: #202b25;
-  --color-muted-ink: #4c6256;
-  --color-error: #962e2e;
+:root {
+  color-scheme: light;
+  --forest: #173d31;
+  --sage: #dce8dc;
+  --cream: #f7f5ed;
+  --ivory: #fffdf7;
+  --ink: #202e26;
+  --muted-ink: #526358;
+  --line: #dce2d7;
+  --accent: #286047;
+  --on-accent: #fffdf7;
+  --focus: #317656;
+  --error: #962e2e;
+  --rail: #18382d;
+  --rail-text: #ecf2e9;
+  --rail-muted: #bccdc1;
+  --rail-selected: #335749;
+  --hero: #e4ece0;
+  --hero-border: #cfdccc;
+  --shadow-panel: 0 1px 2px #173d3108, 0 5px 22px #173d3105;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --forest: #c4e7d0;
+  --sage: #293c32;
+  --cream: #171f1b;
+  --ivory: #202b25;
+  --ink: #eaf0e8;
+  --muted-ink: #b2c3b7;
+  --line: #35473d;
+  --accent: #b6ddc3;
+  --on-accent: #15271e;
+  --focus: #a6d9b6;
+  --error: #ffaca4;
+  --rail: #111c17;
+  --rail-text: #e6efe7;
+  --rail-muted: #b7c8bc;
+  --rail-selected: #2b4639;
+  --hero: #253b30;
+  --hero-border: #3a5848;
+  --shadow-panel: 0 1px 2px #0003;
+}
+
+@theme inline {
+  --color-forest: var(--forest);
+  --color-sage: var(--sage);
+  --color-cream: var(--cream);
+  --color-ivory: var(--ivory);
+  --color-ink: var(--ink);
+  --color-muted-ink: var(--muted-ink);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-focus: var(--focus);
+  --color-error: var(--error);
+  --color-rail: var(--rail);
+  --color-rail-text: var(--rail-text);
+  --color-rail-muted: var(--rail-muted);
+  --color-rail-selected: var(--rail-selected);
+  --color-hero: var(--hero);
+  --color-hero-border: var(--hero-border);
+  --shadow-panel: var(--shadow-panel);
   --font-sans: "Segoe UI", system-ui, sans-serif;
+  --font-display: Georgia, "Times New Roman", serif;
+  --radius-control: 0.625rem;
+  --radius-panel: 0.875rem;
+}
+
+@layer base {
+  body { @apply bg-cream text-ink; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-focus; }
+}
+
+@layer components {
+  .rail-action { @apply text-rail-muted hover:bg-rail-selected hover:text-rail-text focus-visible:outline-rail-text; }
+  .progress-grid {
+    background-image: linear-gradient(to right, transparent, var(--ivory) 18%, var(--ivory) 82%, transparent), repeating-linear-gradient(
+      to bottom, transparent 0, transparent calc(25% - 1px), var(--line) calc(25% - 1px), var(--line) 25%
+    );
+  }
+  .hero-orbit {
+    box-shadow: 0 0 0 1.35rem color-mix(in srgb, var(--accent) 8%, transparent),
+                0 0 0 2.7rem color-mix(in srgb, var(--accent) 5%, transparent);
+  }
 }
