@@ -1,0 +1,6 @@
+{
+  "identifier": "main-storage",
+  "description": "Permit the main window to read local storage readiness.",
+  "windows": ["main"],
+  "permissions": ["allow-storage-status"]
+}
