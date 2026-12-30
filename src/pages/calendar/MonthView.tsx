@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { Button, Tooltip } from "../../components/controls";
-import { Card } from "../../components/surfaces";
+import { Panel } from "../../components/surfaces";
 import { calendarMonth, formatDate, shiftMonth } from "./dates";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -22,9 +22,9 @@ export function MonthView({
   busy: boolean;
 }) {
   return (
-    <Card aria-labelledby="calendar-month" className="h-fit p-3 @lg:p-4">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="calendar-month" aria-live="polite" className="font-display text-xl text-forest">{month.label}</h2>
+    <Panel aria-labelledby="calendar-month" className="h-fit p-[clamp(0.85rem,2.6vw,1.8rem)]">
+      <div className="section-rule mb-3">
+        <h2 id="calendar-month" aria-live="polite" className="section-title">{month.label}</h2>
         <div className="flex flex-wrap items-center gap-1">
           {monthControls.map(({ label, offset, icon: Icon }) => {
             const target = shiftMonth(selected, offset);
@@ -44,7 +44,7 @@ export function MonthView({
       </div>
       <div className="grid grid-cols-7 gap-1 @lg:gap-1.5">
         {weekdays.map((day) => (
-          <span key={day} className="py-1 text-center text-xs font-medium text-muted-ink">{day}</span>
+          <span key={day} className="py-1 text-center text-xs font-medium text-muted">{day}</span>
         ))}
         {Array.from({ length: month.leading }, (_, i) => <span key={i} aria-hidden="true" />)}
         {month.days.map((day) => {
@@ -59,15 +59,11 @@ export function MonthView({
               aria-pressed={active}
               disabled={busy}
               onClick={() => select(day)}
-              className={[
-                "relative grid min-h-10 min-w-0 content-start place-items-center rounded-control border py-1.5 text-sm font-medium @lg:min-h-13",
-                active ? "border-accent bg-accent text-on-accent" :
-                  day === today ? "border-accent bg-sage text-forest" : "border-line hover:bg-sage",
-              ].join(" ")}
+              className="calendar-day"
             >
-              <span>{Number(day.slice(-2))}</span>
+              <span className="text-sm font-semibold">{Number(day.slice(-2))}</span>
               {count !== undefined && (
-                <span aria-hidden="true" className={`max-w-full truncate rounded-full px-1 text-[0.65rem] font-semibold leading-3 ${active ? "bg-ivory/20" : "bg-sage text-forest"}`}>
+                <span aria-hidden="true" className="day-count truncate">
                   {count > 99 ? "99+" : count}
                 </span>
               )}
@@ -75,6 +71,6 @@ export function MonthView({
           );
         })}
       </div>
-    </Card>
+    </Panel>
   );
 }

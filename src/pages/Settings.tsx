@@ -1,6 +1,6 @@
 import { Database, Palette } from "lucide-react";
 import { RadioInput } from "../components/controls";
-import { Badge, Card } from "../components/surfaces";
+import { Badge, PageIntro, Panel } from "../components/surfaces";
 import type { Theme } from "../lib/preferences";
 import type { StorageStatus } from "../lib/storage";
 
@@ -17,37 +17,45 @@ type Props = {
 };
 
 const themes = [
-  { value: "light", label: "Light", description: "Warm cream and ivory surfaces." },
-  { value: "dark", label: "Dark", description: "Deep green surfaces with soft contrast." },
+  { value: "light", label: "Light", description: "Latte and warm ivory surfaces." },
+  { value: "dark", label: "Dark", description: "Espresso shadows and caramel accents." },
 ] as const;
 
 export function Settings({ theme, setTheme, storage }: Props) {
   return (
-    <div className="max-w-3xl space-y-4">
-      <Card className="p-5">
-        <fieldset>
-          <legend className="mb-3 flex items-center gap-2 font-semibold">
-            <Palette aria-hidden="true" size={18} className="text-accent" /> Appearance
-          </legend>
-          <div className="grid gap-3 @xl:grid-cols-2">
-            {themes.map(({ value, label, description }) => (
-              <RadioInput
-                key={value} name="theme" value={value} label={label} description={description}
-                checked={theme === value} onChange={() => setTheme(value)}
-              />
-            ))}
+    <>
+      <PageIntro>Settings</PageIntro>
+      <div className="editorial-columns">
+        <Panel className="p-[clamp(1rem,3vw,2rem)]">
+          <fieldset>
+            <legend className="section-title mb-5 flex items-center gap-2.5">
+              <Palette aria-hidden="true" size={20} strokeWidth={1.5} className="text-accent" />
+              Appearance
+            </legend>
+            <div className="grid gap-3">
+              {themes.map(({ value, label, description }) => (
+                <RadioInput
+                  key={value} name="theme" value={value} label={label} description={description} preview={value}
+                  checked={theme === value} onChange={() => setTheme(value)}
+                />
+              ))}
+            </div>
+          </fieldset>
+        </Panel>
+        <section aria-labelledby="local-storage">
+          <div className="section-rule">
+            <h2 id="local-storage" className="section-title flex items-center gap-2.5">
+              <Database aria-hidden="true" size={20} strokeWidth={1.5} className="text-accent" /> Local storage
+            </h2>
           </div>
-        </fieldset>
-      </Card>
-      <Card aria-labelledby="local-storage" className="p-5">
-        <h2 id="local-storage" className="mb-3 flex items-center gap-2 font-semibold">
-          <Database aria-hidden="true" size={18} className="text-accent" /> Local storage
-        </h2>
-        {storage.state === "ready" && <Badge role="status">Ready · SQLite schema {storage.status.schemaVersion}</Badge>}
-        {storage.state === "loading" && <p role="status" className="text-sm text-muted-ink">Checking local storage…</p>}
-        {storage.state === "error" && <p role="alert" className="text-sm text-error">{storage.message}</p>}
-        {storage.state === "browser" && <p className="text-sm text-muted-ink">Open the desktop app to check local storage.</p>}
-      </Card>
-    </div>
+          <div className="pt-4">
+            {storage.state === "ready" && <Badge role="status">Ready · SQLite schema {storage.status.schemaVersion}</Badge>}
+            {storage.state === "loading" && <p role="status" className="text-sm text-muted">Checking local storage…</p>}
+            {storage.state === "error" && <p role="alert" className="inline-alert">{storage.message}</p>}
+            {storage.state === "browser" && <p className="text-sm text-muted">Open the desktop app to check local storage.</p>}
+          </div>
+        </section>
+      </div>
+    </>
   );
 }

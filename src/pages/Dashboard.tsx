@@ -1,90 +1,117 @@
-import {
-  ArrowRight, BookOpen, CalendarDays, ChartNoAxesCombined, CircleCheck, History, Sprout, Target,
-} from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, History, Target } from "lucide-react";
 import { ButtonLink } from "../components/controls";
-import { Card, EmptyState } from "../components/surfaces";
+import { ActivityPreviewList, CompletionLine, JournalPreview } from "../components/journalPreview";
+import { EmptyState, Panel } from "../components/surfaces";
+import { dayOrder, newestFirst, type JournalOverview } from "../lib/journalOverview";
+import { calendarMonth, formatDate, shiftDay } from "./calendar/dates";
 
-const overview = [
-  { title: "Journal", status: "No entry to display", icon: BookOpen, href: "#calendar" },
-  { title: "Calendar", status: "No agenda to display", icon: CalendarDays, href: "#calendar" },
-  { title: "Habits", status: "No check-ins to display", icon: CircleCheck, href: "#goals" },
-  { title: "Goals", status: "No goals to display", icon: Target, href: "#goals" },
-];
+const monthFormat = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "narrow", timeZone: "UTC" });
 
-function ProgressCard({ period }: { period: "Weekly" | "Monthly" }) {
-  const id = `${period.toLowerCase()}-progress`;
+function DateTicket({ today }: { today: string }) {
+  const anchor = new Date(`${today}T00:00:00Z`);
+  const week = Array.from({ length: 7 }, (_, index) => shiftDay(today, index - anchor.getUTCDay()));
   return (
-    <Card aria-labelledby={id} className="p-4 @xl:p-5">
-      <h2 id={id} className="font-semibold">{period} progress</h2>
-      <div className="progress-grid mt-3 rounded-control border border-line">
-        <EmptyState
-          icon={ChartNoAxesCombined}
-          title={period === "Weekly" ? "No activity to chart" : "No progress to chart"}
-          description={period === "Weekly" ? "Weekly trends will appear here as you log activity." : "Monthly trends will appear here once there’s progress to report."}
-          className="min-h-36"
-        />
+    <section className="date-ticket" aria-label="This week">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="font-display text-2xl leading-none">{monthFormat.format(anchor)}</h2>
+        <CalendarDays aria-hidden="true" size={16} strokeWidth={1.55} />
       </div>
-    </Card>
+      <ol className="ticket-days">
+        {week.map((day) => (
+          <li key={day} className="min-w-0">
+            <abbr title={formatDate(day)} className="block text-[0.65rem] font-medium no-underline">
+              {weekdayFormat.format(new Date(`${day}T00:00:00Z`))}
+            </abbr>
+            <span aria-current={day === today ? "date" : undefined} className="ticket-date mx-auto w-full max-w-6 text-xs tabular-nums">
+              {Number(day.slice(-2))}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
-export function Dashboard() {
-  const today = new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date());
+type Props = { today: string; result: JournalOverview; retry: () => void };
+
+export function Dashboard({ today, result, retry }: Props) {
+  const weekStart = shiftDay(today, -new Date(`${today}T00:00:00Z`).getUTCDay());
+  const monthStart = calendarMonth(today).start;
 
   return (
-    <div className="space-y-6">
-      <section aria-labelledby="welcome" className="relative isolate overflow-hidden rounded-panel border border-hero-border bg-hero p-5 @xl:p-7">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-1 top-1/2 -z-10 hidden size-34 -translate-y-1/2 place-items-center rounded-full border border-hero-border bg-sage text-accent hero-orbit @2xl:right-14 @2xl:grid">
-          <Sprout size={71} strokeWidth={1.1} />
-        </div>
-        <div className="max-w-lg">
-          <p className="mb-2 flex items-center gap-2 text-sm font-medium text-muted-ink">
-            <CalendarDays aria-hidden="true" size={16} /> {today}
+    <div className="space-y-[clamp(1.75rem,3.6vw,3.6rem)]">
+      <section className="hero-stage" aria-labelledby="workspace-heading">
+        <div className="min-w-0">
+          <p className="mb-4 flex items-center gap-2 text-sm font-medium text-latte">
+            <CalendarDays aria-hidden="true" size={16} strokeWidth={1.6} />
+            <time dateTime={today}>{formatDate(today)}</time>
           </p>
-          <h2 id="welcome" className="font-display text-3xl text-forest @xl:text-4xl">Welcome to NoteHelena</h2>
-          <p className="mt-2 text-sm text-muted-ink">Your journal, plans, and progress in one place.</p>
-          <ButtonLink href="#calendar" variant="primary" className="mt-4">
-            Open calendar <ArrowRight aria-hidden="true" size={15} />
+          <h1 id="workspace-heading" data-page-heading tabIndex={-1} className="page-title hero-title">
+            <span className="sr-only">Dashboard: </span>Today’s <em className="block font-normal text-[#ecd0ae]">workspace.</em>
+          </h1>
+          <ButtonLink href="#calendar" className="hero-cta mt-6">
+            Open calendar <ArrowRight aria-hidden="true" size={16} />
           </ButtonLink>
         </div>
+        <DateTicket today={today} />
       </section>
 
-      <section aria-labelledby="overview">
-        <h2 id="overview" className="mb-3 text-lg font-semibold">Today’s overview</h2>
-        <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
-          {overview.map(({ title, status, icon: Icon, href }) => (
-            <Card key={title}>
-              <a href={href} className="flex h-full flex-wrap items-center gap-3 rounded-panel p-3.5 hover:bg-sage/40">
-                <span className="grid size-9 shrink-0 place-items-center rounded-control bg-sage text-forest">
-                  <Icon aria-hidden="true" size={17} strokeWidth={1.8} />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{title}</span>
-                  <span className="mt-0.5 block text-xs text-muted-ink">{status}</span>
-                </span>
-              </a>
-            </Card>
-          ))}
+      <div className="editorial-columns">
+        <div className="min-w-0 space-y-8">
+          <section aria-labelledby="today-journal">
+            <div className="section-rule">
+              <h2 id="today-journal" className="section-title">Today’s journal</h2>
+              <a href="#calendar" className="ui-text-link">Daily journal <ArrowRight aria-hidden="true" size={14} /></a>
+            </div>
+            <div className="pt-4">
+              <JournalPreview result={result} retry={retry}>
+                {(entries) => {
+                  const day = entries.filter((entry) => entry.date === today).sort(dayOrder);
+                  return day.length ? <ActivityPreviewList entries={day} /> : (
+                    <EmptyState icon={BookOpen} title="No activities recorded today" description="Use the calendar to add an activity to your journal." />
+                  );
+                }}
+              </JournalPreview>
+            </div>
+          </section>
+
+          <section aria-labelledby="recent-activity">
+            <div className="section-rule">
+              <h2 id="recent-activity" className="section-title">Recent activity</h2>
+              <a href="#activity" className="ui-text-link">View history <ArrowRight aria-hidden="true" size={14} /></a>
+            </div>
+            <div className="pt-4">
+              {result.status === "ready" ? (
+                result.entries.length ? <ActivityPreviewList entries={[...result.entries].sort(newestFirst).slice(0, 4)} showDate /> :
+                  <EmptyState icon={History} title="No recent activity" />
+              ) : <p className="text-sm text-muted">Your saved journal activities appear here.</p>}
+            </div>
+          </section>
         </div>
-      </section>
 
-      <div className="grid gap-4 @2xl:grid-cols-2">
-        <ProgressCard period="Weekly" />
-        <ProgressCard period="Monthly" />
-        <Card aria-labelledby="recent-activity" className="p-4 @xl:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="recent-activity" className="font-semibold">Recent activity</h2>
-            <a href="#activity" className="text-sm font-semibold text-accent hover:underline">View history</a>
-          </div>
-          <EmptyState icon={History} title="No recent activity" description="Journal entries, events and check-ins will appear here." />
-        </Card>
-        <Card aria-labelledby="goal-progress" className="p-4 @xl:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="goal-progress" className="font-semibold">Goal progress</h2>
-            <a href="#goals" className="text-sm font-semibold text-accent hover:underline">View goals</a>
-          </div>
-          <EmptyState icon={Target} title="No goals to track" description="Active goals and their milestones will appear here." />
-        </Card>
+        <div className="min-w-0 space-y-7">
+          <Panel aria-labelledby="journal-progress" className="p-[clamp(1rem,2.5vw,1.75rem)]">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="journal-progress" className="section-title">Progress</h2>
+              <a href="#analytics" className="ui-text-link">Analytics <ArrowRight aria-hidden="true" size={14} /></a>
+            </div>
+            {result.status === "ready" ? (
+              <div className="mt-5 space-y-5">
+                <CompletionLine label="This week" entries={result.entries.filter((entry) => entry.date >= weekStart)} />
+                <CompletionLine label="This month" entries={result.entries.filter((entry) => entry.date >= monthStart)} />
+              </div>
+            ) : <p className="mt-4 text-sm leading-relaxed text-muted">Weekly and monthly completion comes from your saved journal activities.</p>}
+          </Panel>
+
+          <section aria-labelledby="goal-progress">
+            <div className="section-rule">
+              <h2 id="goal-progress" className="section-title">Goals & habits</h2>
+              <a href="#goals" className="ui-text-link">View goals <ArrowRight aria-hidden="true" size={14} /></a>
+            </div>
+            <EmptyState icon={Target} title="No goals or habits to track" />
+          </section>
+        </div>
       </div>
     </div>
   );

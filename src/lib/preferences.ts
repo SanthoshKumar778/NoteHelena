@@ -38,20 +38,20 @@ export function useTheme() {
   return { theme, setTheme };
 }
 
-export function useSidebar() {
+export function useNavigationDensity() {
   const [preference, setPreference] = useState<boolean | null>(() => {
     const stored = readPreference("notehelena.sidebar");
     return stored === null ? null : stored === "collapsed";
   });
-  const compact = useMediaQuery("(max-width: 850px)");
-  const collapsed = preference ?? compact;
+  const compactWindow = useMediaQuery("(max-width: 700px)");
+  const compact = preference ?? compactWindow;
 
-  function toggleSidebar() {
-    setPreference(!collapsed);
-    storePreference("notehelena.sidebar", collapsed ? "expanded" : "collapsed");
+  function toggleDensity() {
+    setPreference(!compact);
+    storePreference("notehelena.sidebar", compact ? "expanded" : "collapsed");
   }
 
-  return { collapsed, toggleSidebar };
+  return { compact, toggleDensity };
 }
 
 function useMediaQuery(query: string) {

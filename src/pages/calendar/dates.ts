@@ -50,3 +50,9 @@ export function shiftMonth(value: string, offset: number) {
   const lastDay = utcDate(year, month + 1, 0).getUTCDate();
   return key(utcDate(year, month, Math.min(lastDay, date.getUTCDate())));
 }
+
+export function shiftDay(value: string, offset: number) {
+  const date = dateFromKey(value);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return key(date);
+}

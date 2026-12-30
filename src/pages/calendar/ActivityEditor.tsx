@@ -1,8 +1,8 @@
 import { Button } from "../../components/controls";
 import type { ActivityInput } from "../../lib/journal";
 
-const field = "w-full min-w-0 rounded-control border border-line bg-ivory px-3 py-2 text-sm text-ink";
-const label = "grid gap-1 text-sm font-medium";
+const field = "entry-field";
+const label = "grid min-w-0 gap-1.5 text-sm font-medium";
 
 export function ActivityEditor({
   input, change, close, discard, busy, saving, dirty, isNew, error,
@@ -20,14 +20,14 @@ export function ActivityEditor({
   const status = saving ? "Saving…" : dirty ? "Unsaved changes" : isNew ? "New draft" : "Saved";
   return (
     <form
-      className="space-y-3 rounded-panel border border-line bg-cream p-3"
+      className="soft-inset space-y-3.5 p-3.5"
       onSubmit={(event) => { event.preventDefault(); close(); }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{isNew ? "New activity" : "Edit activity"}</h3>
-        {!error && <span role="status" className="text-xs text-muted-ink">{status}</span>}
+        <h3 className="font-display text-2xl">{isNew ? "New activity" : "Edit activity"}</h3>
+        {!error && <span role="status" className="text-xs text-muted">{status}</span>}
       </div>
-      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+      {error && <p role="alert" className="inline-alert">{error}</p>}
       <fieldset disabled={busy} className="min-w-0 space-y-3">
         <label className={label}>
           Title
@@ -39,7 +39,7 @@ export function ActivityEditor({
           <textarea rows={3} maxLength={10000} value={input.description} className={field}
             onChange={(event) => change({ description: event.target.value })} />
         </label>
-        <div className="grid gap-3 min-[720px]:grid-cols-2">
+        <div className="journal-form-grid">
           <label className={label}>
             Category
             <input maxLength={80} value={input.category} className={field}
@@ -61,9 +61,9 @@ export function ActivityEditor({
               onChange={(event) => change({ endTime: event.target.value })} />
           </label>
         </div>
-        <p className="text-xs text-muted-ink">Leave both times blank for an all-day activity. Timed activities use {input.timeZone}.</p>
+        <p className="text-xs text-muted">Leave both times blank for an all-day activity. Timed activities use {input.timeZone}.</p>
         <label className="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={input.completed} className="size-4 accent-accent"
+          <input type="checkbox" checked={input.completed} className="size-4"
             onChange={(event) => change({ completed: event.target.checked })} />
           Completed
         </label>

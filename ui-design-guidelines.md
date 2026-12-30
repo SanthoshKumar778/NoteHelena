@@ -1,25 +1,39 @@
-# UI design guidelines
+# NoteHelena UI design guidelines
 
-Build an original desktop experience around a compact navigation rail, a spacious daily workspace, and contextual panels for selected items. Use an understated forest-green, sage-green, and cream palette with clear typography and ample writing space.
+The editorial design takes its cues from the supplied reference’s brown studio backdrop, directional lighting, serif type, and layered calendar panel. NoteHelena uses original workspace imagery and its own desktop navigation and content.
 
-| Token | Color | Use |
+## Palette and type
+
+| Color | Base value | Role |
 | --- | --- | --- |
-| Forest | `#173D31` | Navigation and primary actions with light text |
-| Sage | `#DCE8DC` | Selected surfaces and quiet accents with dark text |
-| Cream | `#FAF6EA` | Main workspace |
-| Ink | `#202B25` | Body text and headings |
-| Muted ink | `#4C6256` | Secondary text |
-| Error | `#962E2E` | Errors paired with text or an icon |
+| Espresso | `#251710` | Deep shadows and dark surfaces |
+| Mocha | `#4A3024` | Layered panels and brand mark |
+| Caramel | `#B78250` | Accents, detail and ambient light |
+| Latte | `#E0CBB4` | Warm secondary text on the hero and brand accents |
+| Warm beige | `#EEE2D0` | Light-theme accents and preview swatches |
+| Ivory | `#F9F0E3` | Light surfaces and text on espresso |
 
-Define tokens in the Tailwind theme and reuse them in Recharts. Use Windows system typography and bundle icons locally. At narrow widths collapse rail labels behind accessible names and stack secondary panels below the main content. Support Windows display scaling and keyboard navigation with visible focus. Target WCAG 2.2 AA contrast, respect reduced motion, and convey state with labels alongside color.
+Use semantic Tailwind tokens such as `canvas`, `surface`, `ink`, `muted`, `accent` and `rule` for interactive elements. Light mode uses warm paper and dark coffee ink. Dark mode uses espresso and mocha surfaces with ivory text and caramel accents. Both themes share the coffee palette and maintain visible selection, focus and error states.
 
-- Dashboard opens on today's agenda, journal status, goals, and habits.
-- Calendar provides date navigation and a daily journal pane with attachment controls and clear save status.
-- Analytics offers date filters, chart labels, and equivalent accessible tables.
-- Goals and Habits shows actionable milestones and scheduled check-ins.
-- Activity and Search shows chronological activity and searchable results with links to existing entities.
-- Storage and Settings shows disk usage, backup timestamps and destination, backup actions, and explicit restore confirmation.
+Use Instrument Serif for display headings and DM Sans for UI text. The app packages Latin font subsets and their licenses locally, with system fallbacks for other scripts. Keep dates and counts legible and use tabular figures for aligned metrics. Use Lucide icons with accessible control names.
 
-Design loading, empty, and failure states for each screen. Keep errors near the relevant action. Use native Windows file dialogs for imports, backups, and restores. Validate the layout with representative long filenames, empty history, and dense calendar days.
+## Composition and motion
+
+Keep the navigation in the espresso header. Let it move below the brand on narrower windows, and offer a compact icon mode with tooltips and accessible labels. Preserve one primary vertical content scroll region. Stack the journal or analytics alongside its primary view only when the content area can accommodate both.
+
+Lead with editorial type, breathing room and rules between sections. Use paper panels for content with a natural boundary, such as the month, the edited journal entry or the appearance controls. Use dividers, date groupings, and type hierarchy for activity lists and other continuous content.
+
+Use a layered, local hero image with directional warm light and a floating date ticket on the dashboard. Maintain readable text over the image. Keep the lower-window fog behind content, non-interactive and low in opacity. Animate fog using transforms and keep blur static. Disable fog movement and control transitions when reduced motion is requested.
+
+## Screen patterns
+
+- The Dashboard combines a calendar link, today’s journal, recent saved activities, weekly and monthly completion, and the goals and habits destination.
+- Calendar and Daily Journal pair the month with a dated journal pane. Keep date counts, current and selected dates, save status, retry, and deletion confirmation distinct. Wrap long descriptions and form controls at minimum window width.
+- Analytics shows recent activity counts and completion derived from the existing journal. Use real values with text equivalents for progress indicators. Chart axes and bars appear only where activity data supports them.
+- Goals and Habits uses separate milestone and check-in areas with explicit empty states until their workflows are implemented.
+- Activity History is a date-grouped journal timeline for the latest 30 days. Preserve clear date and completion labels. Audit history and full-text search are future work.
+- Settings presents theme previews alongside real storage status. Keep native window behavior and native date and time controls.
+
+Keep empty, loading and error states close to their relevant action. For confirmations, retain explicit action and cancellation controls. Target WCAG 2.2 AA contrast, make keyboard focus visible on interactive elements, and use text or a distinct shape alongside color to convey state. Verify both themes and navigation modes at the supported minimum window size and on a maximized desktop.
 
 See [architecture](architecture.md) and [testing strategy](testing-strategy.md).

@@ -3,7 +3,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BookOpen, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/controls";
-import { Badge, Card, EmptyState } from "../../components/surfaces";
+import { Badge, EmptyState, PageIntro, Panel } from "../../components/surfaces";
+import { dayOrder } from "../../lib/journalOverview";
 import { deleteActivity, type Activity } from "../../lib/journal";
 import { ActivityEditor } from "./ActivityEditor";
 import { calendarMonth, formatDate, todayKey } from "./dates";
@@ -11,7 +12,7 @@ import { MonthView } from "./MonthView";
 import { useActivityDraft } from "./useActivityDraft";
 import { useMonthActivities } from "./useMonthActivities";
 
-export function CalendarPage({ active }: { active: boolean }) {
+export function CalendarPage({ active, onChange }: { active: boolean; onChange: () => void }) {
   const [selected, setSelected] = useState(todayKey);
   const [working, setWorking] = useState(false);
   const transition = useRef(false);
@@ -20,7 +21,11 @@ export function CalendarPage({ active }: { active: boolean }) {
   const month = calendarMonth(selected);
   const available = isTauri();
   const { result, patch, retry } = useMonthActivities(month.start, month.end, available);
-  const journal = useActivityDraft(useCallback((activity: Activity) => patch(activity.id, activity), [patch]));
+  const onCommit = useCallback((activity: Activity) => {
+    patch(activity.id, activity);
+    onChange();
+  }, [onChange, patch]);
+  const journal = useActivityDraft(onCommit);
   const { draft, dirty, saving, flush } = journal;
 
   const { entries, counts } = useMemo(() => {
@@ -32,9 +37,7 @@ export function CalendarPage({ active }: { active: boolean }) {
         if (activity.date === selected) entries.push(activity);
       }
     }
-    entries.sort((a, b) =>
-      a.startTime.localeCompare(b.startTime) || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-    );
+    entries.sort(dayOrder);
     return { entries, counts };
   }, [result, selected]);
 
@@ -90,6 +93,7 @@ export function CalendarPage({ active }: { active: boolean }) {
     void afterSave(async () => {
       await deleteActivity(id);
       patch(id, null);
+      onChange();
       if (draft?.input.id === id) journal.discard();
       setDeleteId(undefined);
     });
@@ -98,24 +102,25 @@ export function CalendarPage({ active }: { active: boolean }) {
   return (
     <>
       {!active && dirty && draft?.error && (
-        <p role="alert" className="mb-4 rounded-control border border-error p-3 text-sm text-error">
+        <p role="alert" className="inline-alert mb-4">
           Journal changes are unsaved. <a href="#calendar" className="font-semibold underline">Return to the journal</a>.
         </p>
       )}
       <div hidden={!active}>
-        <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <PageIntro>Calendar</PageIntro>
+        <div className="calendar-spread">
           <MonthView month={month} today={todayKey()} selected={selected} counts={counts} select={select} busy={working} />
-          <Card aria-labelledby="journal-date" className="space-y-4 p-4 @lg:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+          <Panel aria-labelledby="journal-date" className="space-y-4 p-[clamp(1rem,2.5vw,1.75rem)]">
+            <div className="section-rule items-start">
               <div>
-                <p className="text-sm font-medium text-muted-ink">Daily journal</p>
-                <h2 id="journal-date" className="mt-1 font-display text-xl text-forest">{formatDate(selected)}</h2>
+                <p className="text-xs font-semibold tracking-wide text-muted">Daily journal</p>
+                <h2 id="journal-date" className="section-title mt-2">{formatDate(selected)}</h2>
               </div>
               <Button variant="primary" disabled={!available || result.state !== "ready" || working} onClick={() => edit()}>
                 <Plus aria-hidden="true" size={16} /> Add activity
               </Button>
             </div>
-            {operationError && <p role="alert" className="text-sm text-error">{operationError}</p>}
+            {operationError && <p role="alert" className="inline-alert">{operationError}</p>}
             {draft && (
               <ActivityEditor
                 key={draft.input.id} input={draft.input} change={journal.change}
@@ -126,44 +131,44 @@ export function CalendarPage({ active }: { active: boolean }) {
             {!available ? (
               <EmptyState icon={BookOpen} title="Desktop storage required" description="Open NoteHelena on your desktop to view and edit journal activities." />
             ) : result.state === "loading" ? (
-              <p role="status" className="text-sm text-muted-ink">Loading activities…</p>
+              <p role="status" className="text-sm text-muted">Loading activities…</p>
             ) : result.state === "error" ? (
               <div className="space-y-2">
-                <p role="alert" className="text-sm text-error">{result.message}</p>
+                <p role="alert" className="inline-alert">{result.message}</p>
                 <Button onClick={retry}>Retry loading</Button>
               </div>
             ) : entries.length === 0 ? (
               <EmptyState icon={BookOpen} title="No activities for this date" description="Add an activity to start this day’s journal." />
             ) : (
-              <ul className="divide-y divide-line">
+              <ol className="ml-1 border-l border-strong-rule">
                 {entries.map((activity) => (
-                  <li key={activity.id} className="space-y-2 break-words py-3 first:pt-0 last:pb-0">
+                  <li key={activity.id} className="journal-entry record-marker space-y-2 pb-5 pl-4 last:pb-0" data-completed={activity.completed}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <h3 className="min-w-0 font-semibold">{activity.title}</h3>
+                      <h3 className="min-w-0 font-display text-[1.65rem] leading-tight">{activity.title}</h3>
                       <Badge>{activity.completed ? "Completed" : "Open"}</Badge>
                     </div>
-                    <p className="text-sm text-muted-ink">
+                    <p className="text-sm text-muted">
                       {activity.startTime ? `${activity.startTime}–${activity.endTime}` : "All day"}
                        · {activity.category || "Uncategorized"}
                     </p>
                     {activity.description && <p className="whitespace-pre-wrap text-sm">{activity.description}</p>}
                     {deleteId === activity.id ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm text-error">Delete this activity?</p>
-                        <Button disabled={working} onClick={() => remove(activity.id)}>Confirm delete</Button>
+                      <div role="group" aria-label="Confirm activity deletion" className="inline-alert flex flex-wrap items-center gap-2">
+                        <p className="min-w-0 grow">Delete this activity?</p>
+                        <Button variant="danger" disabled={working} onClick={() => remove(activity.id)}>Confirm delete</Button>
                         <Button disabled={working} variant="ghost" onClick={() => setDeleteId(undefined)}>Cancel</Button>
                       </div>
                     ) : (
                       <div className="flex gap-2">
-                        <Button disabled={working} onClick={() => edit(activity)}>Edit</Button>
+                        <Button disabled={working} variant="secondary" onClick={() => edit(activity)}>Edit</Button>
                         <Button disabled={working} variant="ghost" onClick={() => setDeleteId(activity.id)}>Delete</Button>
                       </div>
                     )}
                   </li>
                 ))}
-              </ul>
+              </ol>
             )}
-          </Card>
+          </Panel>
         </div>
       </div>
     </>

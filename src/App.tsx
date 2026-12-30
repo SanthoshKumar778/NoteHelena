@@ -1,13 +1,17 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "./layout/AppShell";
 import { currentPage } from "./layout/navigation";
 import { useTheme } from "./lib/preferences";
 import { getStorageStatus } from "./lib/storage";
+import { useJournalOverview } from "./lib/journalOverview";
+import { ActivityHistory } from "./pages/ActivityHistory";
+import { Analytics } from "./pages/Analytics";
+import { Goals } from "./pages/Goals";
 import { CalendarPage } from "./pages/calendar/CalendarPage";
 import { Dashboard } from "./pages/Dashboard";
-import { ModulePage } from "./pages/ModulePage";
+import { shiftDay, todayKey } from "./pages/calendar/dates";
 import { Settings, type StorageState } from "./pages/Settings";
 
 export default function App() {
@@ -17,6 +21,11 @@ export default function App() {
     isTauri() ? { state: "loading" } : { state: "browser" },
   );
   const { theme, setTheme } = useTheme();
+  const today = todayKey();
+  const [journalRevision, setJournalRevision] = useState(0);
+  const onJournalChange = useCallback(() => setJournalRevision((revision) => revision + 1), []);
+  const showsOverview = page.id === "dashboard" || page.id === "analytics" || page.id === "activity";
+  const overview = useJournalOverview(shiftDay(today, -34), shiftDay(today, 1), showsOverview, journalRevision);
 
   useEffect(() => {
     function onHashChange() {
@@ -48,12 +57,14 @@ export default function App() {
   return (
     <AppShell page={page} theme={theme} setTheme={setTheme}>
       {storage.state === "error" && page.id !== "settings" && (
-        <p role="alert" className="mb-4 rounded-control border border-error p-3 text-sm text-error">{storage.message}</p>
+        <p role="alert" className="inline-alert mb-4">{storage.message}</p>
       )}
-      {visitedCalendar && <CalendarPage active={page.id === "calendar"} />}
-      {page.id === "calendar" ? null : page.id === "dashboard" ? <Dashboard /> :
-        page.id === "settings" ? <Settings theme={theme} setTheme={setTheme} storage={storage} /> :
-        <ModulePage id={page.id} icon={page.icon} />}
+      {visitedCalendar && <CalendarPage active={page.id === "calendar"} onChange={onJournalChange} />}
+      {page.id === "dashboard" && <Dashboard today={today} {...overview} />}
+      {page.id === "analytics" && <Analytics today={today} {...overview} />}
+      {page.id === "activity" && <ActivityHistory today={today} {...overview} />}
+      {page.id === "goals" && <Goals />}
+      {page.id === "settings" && <Settings theme={theme} setTheme={setTheme} storage={storage} />}
     </AppShell>
   );
 }
