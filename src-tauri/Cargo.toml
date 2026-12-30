@@ -5,7 +5,7 @@ edition = "2021"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-log", "dep:log", "dep:serde"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-log", "dep:log"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [[bin]]
@@ -24,4 +24,6 @@ tauri = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }
 tauri-plugin-log = { version = "2", optional = true }
 log = { version = "0.4", optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
+serde = { version = "1", features = ["derive"] }
+chrono = "0.4"
+chrono-tz = "0.10"

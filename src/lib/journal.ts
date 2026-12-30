@@ -1,0 +1,40 @@
+import { invoke } from "@tauri-apps/api/core";
+import { invokeError } from "./storage";
+
+export type ActivityInput = {
+  id: string;
+  title: string;
+  description: string;
+  date: string;
+  category: string;
+  startTime: string;
+  endTime: string;
+  timeZone: string;
+  completed: boolean;
+};
+
+export type Activity = Omit<ActivityInput, "timeZone"> & {
+  timeZone: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+async function journalCommand<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    throw invokeError(error, "The journal operation failed. Try again.");
+  }
+}
+
+export function listActivities(start: string, end: string) {
+  return journalCommand<Activity[]>("list_activities", { start, end });
+}
+
+export function saveActivity(input: ActivityInput, create: boolean) {
+  return journalCommand<Activity>("save_activity", { input, create });
+}
+
+export function deleteActivity(id: string) {
+  return journalCommand<void>("delete_activity", { id });
+}

@@ -1,4 +1,7 @@
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{
+    backup::{Backup, StepResult},
+    Connection, OpenFlags, TransactionBehavior,
+};
 use std::{
     error::Error,
     fs,
@@ -8,12 +11,15 @@ use std::{
 };
 use uuid::Uuid;
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_settings.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_settings.sql"),
+    include_str!("../migrations/002_calendar_events.sql"),
+];
 
 type StorageResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 pub struct Storage {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 
 impl Storage {
@@ -77,7 +83,7 @@ impl Storage {
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;",
         )?;
-        migrate(&mut connection)?;
+        migrate(&mut connection, &root.join("backups"))?;
         Ok(Self { connection })
     }
 
@@ -118,15 +124,29 @@ fn reject_link(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn migrate(connection: &mut Connection) -> StorageResult<()> {
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let current: usize = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+fn migrate(connection: &mut Connection, backups: &Path) -> StorageResult<()> {
+    let current: usize = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if current > MIGRATIONS.len() {
         return Err(format!("Unsupported newer SQLite schema version {current}").into());
     }
-    // Existing released profiles require a verified recovery backup before any future upgrade.
-    if current > 0 && current < MIGRATIONS.len() {
-        return Err("A verified recovery backup is required before upgrading this profile".into());
+    if current == MIGRATIONS.len() {
+        return Ok(());
+    }
+    if current > 0 {
+        // Schema 1 stores only settings. Schemas containing attachment references
+        // require a full verified profile backup before a later upgrade.
+        if current != 1 {
+            return Err(
+                "A verified profile backup is required before upgrading this schema".into(),
+            );
+        }
+        backup_settings_database(connection, backups)?;
+    }
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let locked_version: usize =
+        transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if locked_version != current {
+        return Err("The schema changed during startup. Restart NoteHelena.".into());
     }
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(current) {
         let version = index + 1;
@@ -136,6 +156,33 @@ fn migrate(connection: &mut Connection) -> StorageResult<()> {
             .map_err(|error| format!("SQLite migration {version} failed: {error}"))?;
     }
     transaction.commit()?;
+    Ok(())
+}
+
+fn backup_settings_database(source: &Connection, backups: &Path) -> StorageResult<()> {
+    let file = tempfile::NamedTempFile::new_in(backups)?;
+    let mut destination =
+        Connection::open_with_flags(file.path(), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    {
+        let backup = Backup::new(source, &mut destination)?;
+        if !matches!(backup.step(-1)?, StepResult::Done) {
+            return Err("The settings database is busy. Retry the schema upgrade.".into());
+        }
+    }
+    // Publish a self-contained database with no external WAL sidecar.
+    destination.pragma_update(None, "journal_mode", "DELETE")?;
+    let integrity: String =
+        destination.pragma_query_value(None, "integrity_check", |row| row.get(0))?;
+    let version: usize = destination.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let foreign_key_error = destination
+        .prepare("PRAGMA foreign_key_check")?
+        .exists([])?;
+    if integrity != "ok" || version != 1 || foreign_key_error {
+        return Err("The settings recovery backup failed verification".into());
+    }
+    destination.close().map_err(|(_, error)| error)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(backups.join(format!("pre-schema-2-{}.sqlite3", Uuid::new_v4())))?;
     Ok(())
 }
 
@@ -154,7 +201,7 @@ mod tests {
         assert!(root.path().join("backups").is_dir());
         assert!(root.path().join("exports").is_dir());
         assert!(profile.join("notehelena.sqlite3").is_file());
-        assert_eq!(storage.schema_version().unwrap(), 1);
+        assert_eq!(storage.schema_version().unwrap(), 2);
         for (pragma, expected) in [("foreign_keys", 1), ("synchronous", 2)] {
             let value: i32 = storage
                 .connection
@@ -194,7 +241,55 @@ mod tests {
             )
             .unwrap();
         assert_eq!(data, "42");
-        assert_eq!(reopened.schema_version().unwrap(), 1);
+        assert_eq!(reopened.schema_version().unwrap(), 2);
+    }
+
+    #[test]
+    fn v1_profile_is_backed_up_before_upgrade() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4().to_string();
+        let profile = root.path().join("profiles").join(&id);
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(root.path().join("active-profile"), id).unwrap();
+        let database = profile.join("notehelena.sqlite3");
+        let old = Connection::open(&database).unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.pragma_update(None, "user_version", 1).unwrap();
+        old.execute(
+            "INSERT INTO settings VALUES (?1, ?2)",
+            ["theme", r#""dark""#],
+        )
+        .unwrap();
+        drop(old);
+
+        let storage = Storage::open(root.path()).unwrap();
+        assert_eq!(storage.schema_version().unwrap(), 2);
+        let backups = root.path().join("backups");
+        let backup = fs::read_dir(&backups)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let old = Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(
+            old.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
+                .unwrap(),
+            1
+        );
+        for connection in [&old, &storage.connection] {
+            let value = connection
+                .query_row(
+                    "SELECT value_json FROM settings WHERE key = 'theme'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap();
+            assert_eq!(value, r#""dark""#);
+        }
+        storage.close().unwrap();
+        Storage::open(root.path()).unwrap().close().unwrap();
+        assert_eq!(fs::read_dir(backups).unwrap().count(), 1);
     }
 
     #[test]

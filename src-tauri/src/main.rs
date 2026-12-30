@@ -1,9 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use notehelena::storage::Storage;
+use notehelena::{
+    journal::{Activity, ActivityInput, JournalError},
+    storage::Storage,
+};
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::{Manager, RunEvent, State};
+use tauri::{AppHandle, Manager, RunEvent, State};
 use tauri_plugin_log::{Target, TargetKind};
 
 #[derive(Serialize)]
@@ -44,6 +47,72 @@ fn storage_status(
     Ok(StorageStatus { schema_version })
 }
 
+impl From<JournalError> for CommandError {
+    fn from(error: JournalError) -> Self {
+        match error {
+            JournalError::Invalid(message) => Self {
+                code: "invalid_activity",
+                message,
+            },
+            JournalError::NotFound => Self {
+                code: "activity_not_found",
+                message: "This activity no longer exists.",
+            },
+            JournalError::Database(error) => {
+                log::error!("Journal database operation failed: {error}");
+                Self {
+                    code: "journal_database_error",
+                    message: "The journal could not access local storage. Try again.",
+                }
+            }
+        }
+    }
+}
+
+async fn journal_operation<T: Send + 'static>(
+    app: AppHandle,
+    operation: impl FnOnce(&mut Storage) -> Result<T, JournalError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Mutex<Option<Storage>>>();
+        let mut guard = state
+            .lock()
+            .map_err(|_| CommandError::storage_unavailable())?;
+        let storage = guard
+            .as_mut()
+            .ok_or_else(CommandError::storage_unavailable)?;
+        operation(storage).map_err(CommandError::from)
+    })
+    .await
+    .map_err(|error| {
+        log::error!("Journal worker failed: {error}");
+        CommandError::storage_unavailable()
+    })?
+}
+
+#[tauri::command]
+async fn list_activities(
+    app: AppHandle,
+    start: String,
+    end: String,
+) -> Result<Vec<Activity>, CommandError> {
+    journal_operation(app, move |storage| storage.list_activities(&start, &end)).await
+}
+
+#[tauri::command]
+async fn save_activity(
+    app: AppHandle,
+    input: ActivityInput,
+    create: bool,
+) -> Result<Activity, CommandError> {
+    journal_operation(app, move |storage| storage.save_activity(input, create)).await
+}
+
+#[tauri::command]
+async fn delete_activity(app: AppHandle, id: String) -> Result<(), CommandError> {
+    journal_operation(app, move |storage| storage.delete_activity(&id)).await
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -75,7 +144,12 @@ fn main() {
             }));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![storage_status])
+        .invoke_handler(tauri::generate_handler![
+            storage_status,
+            list_activities,
+            save_activity,
+            delete_activity
+        ])
         .build(tauri::generate_context!())
         .expect("Unable to start the NoteHelena desktop shell")
         .run(|app, event| {

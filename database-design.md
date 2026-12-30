@@ -7,7 +7,7 @@ Use a bundled SQLite build with FTS5 and the Online Backup API. Require foreign-
 | Table | Key fields and constraints |
 | --- | --- |
 | journal_entries | UUID primary key, unique local date, body text, created and updated instants |
-| calendar_events | UUID, title, description, either start and exclusive end local dates for all-day events, or start and end UTC instants for timed events. Require a positive range and exactly one representation. |
+| calendar_events | UUID, title, description, activity date, category, completed flag, and creation and update instants. Use start and exclusive end local dates for all-day entries, or UTC start and end instants plus the recording IANA time zone for timed entries. Require a positive range and exactly one representation. |
 | goals | UUID, title, description, status, optional target date, created and updated instants |
 | goal_milestones | UUID, goal foreign key, label, position, optional completion instant. Cascade on goal deletion. |
 | habits | UUID, title, description, start date, optional inclusive end date, creation instant |
@@ -24,8 +24,14 @@ Index calendar ranges by representation and start, completions by date, attachme
 
 Calendar queries use half-open windows and convert timed range boundaries from local dates using the configured time zone. DST tests cover short and long days. Journal and habit dates retain their original meaning after a time-zone change. Habit schedule edits apply prospectively by creating a new schedule revision. Each revision has a start date, and the most recent applicable revision determines the schedule. Reports count completed scheduled days over elapsed scheduled days in the selected range. A range with zero scheduled days shows no rate. Goal completion derives from milestone counts where milestones exist.
 
+## Daily activities
+
+The daily journal lists dated `calendar_events` rows. Multiple rows may share an activity date. The date remains fixed when the device changes time zone. The calendar reads a half-open range on the indexed activity date, fetches once per displayed month, and updates the visible counts from committed writes. The unique `journal_entries` row remains reserved for day-level journal text.
+
+Timed activities require two times in increasing order on the same local date. Rust resolves them to UTC using the recording time zone and rejects nonexistent and ambiguous wall times. Their displayed times use that recording zone. Leaving both times blank creates a one-day all-day activity. The start and end indexes preserve the chronological model for future range queries. Client-generated UUIDs identify creation retries, and a retry updates the same record. An edit requires the record to exist.
+
 ## Migrations and recovery
 
-Track the schema version in SQLite and apply numbered migrations transactionally. Capture a verified recovery backup before upgrading an existing profile. Reject unsupported newer schema versions with a clear recovery path. On failure preserve the existing profile and report the failing version. Include each released schema as a migration test fixture. After restore, check integrity, foreign keys, and attachment references, and rebuild search if needed.
+Track the schema version in SQLite and apply numbered migrations transactionally. Capture a verified recovery backup before upgrading an existing profile. The schema 1 to schema 2 migration uses the SQLite Online Backup API and verifies the settings-only database before publishing the recovery file. Profiles that have attachment references will require a verified full-profile backup before an upgrade. Reject unsupported newer schema versions with a clear recovery path. On failure preserve the existing profile and report the failing version. Include each released schema as a migration test fixture. After restore, check integrity, foreign keys, and attachment references, and rebuild search if needed.
 
 See [architecture](architecture.md) and [storage and backup](storage-and-backup-design.md).

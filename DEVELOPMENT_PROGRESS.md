@@ -6,11 +6,11 @@ Percentages measure completion against each phase's scope and exit check in the 
 | --- | --- | --- | --- |
 | 0. Architecture | 100% | Eight documentation deliverables created and cross-checked | Approved |
 | 1. Foundation | 100% | Desktop shell, scoped IPC, SQLite profile, migrations, lifecycle and verification | Approved |
-| 2. UI design system and application shell | 100% | Shared controls and themes, six destinations, native title updates, responsive dashboard empty states, and verification | Approval before Phase 3 |
-| 3. Journal and calendar | 0% | None | Journal, calendar, and attachment lifecycle |
+| 2. UI design system and application shell | 100% | Shared controls and themes, six destinations, native title updates, responsive dashboard empty states, and verification | Approved |
+| 3. Calendar and daily activities | 100% | Calendar navigation, local activity CRUD, date counts, autosave, migration and verification | Approval before Phase 4 |
 | 4. Goals and habits | 0% | None | Milestones, habit schedules, and completions |
 | 5. Dashboard, activity and reports | 0% | None | Dashboard, activity, FTS search, and analytics |
-| 6. Storage and recovery | 0% | None | Storage settings, automatic and manual backup, and restore |
+| 6. Storage and recovery | 0% | None | Attachment lifecycle, storage settings, automatic and manual backup, and restore |
 | 7. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
 
 ## Phase 0 record
@@ -39,5 +39,15 @@ Percentages measure completion against each phase's scope and exit check in the 
 - The Linux Tauri smoke test verified the native title, layout at 1180×800 and 580×420, real SQLite readiness in Settings, and clean shutdown. The test used the workspace-local WebKitGTK setup from Phase 1. The Cloud accessibility bus emitted a library-version warning. Native assistive technology, Windows WebView2, high-DPI scaling and installer behavior remain unverified.
 - Fixed a missing favicon discovered during the first Chromium run. The final run passed without browser console errors.
 - The Phase 2 commit containing this record captures the verified tree. The starting commit was `821c12c5f6a91c03f0bdadb54f105c50a944d5f4`.
+
+## Phase 3 record
+
+- Implemented month and year navigation, Today, selected and current date indicators, and per-date counts in the calendar. The daily journal supports multiple activities for one date, including title, description, category, date, start and end time, and completion. Users can edit, move and delete activities.
+- Extended the approved `calendar_events` entity. Rust validates activity data, handles timed entries with the recording IANA time zone, owns indexed reads and SQLite writes, and exposes only list, save, and delete IPC commands for the journal. Schema 2 upgrades preserve a verified schema-1 settings snapshot in the local backup directory.
+- The editor debounces writes by 550 ms and displays pending, saving, saved, and error states. It retains drafts across page navigation, flushes before changing dates or closing the desktop window, and keeps unsaved changes available for retry or explicit discard. Creation retries use the same UUID. The month reads an indexed date range and patches the calendar indicators from committed mutations.
+- The TypeScript/Vite production build, Linux Rust desktop build, and Rust formatting check passed. Eight SQLite tests passed, covering version-1 migration and recovery backup, retry without duplicates, edits and moves, deletion, restart, validation, DST, and index use alongside storage initialization checks.
+- WebKitWebDriver exercised the bundled Linux Tauri app with a disposable schema-1 profile. It verified navigation across months and years, populated and empty dates, activity counts, autosave across navigation, retry after an injected SQLite write failure, close protection, and persistence after native restart. Resizing to 580×420 retained vertical scrolling without horizontal overflow.
+- The Linux smoke test used the Cloud workspace's local WebKitGTK setup. Native Windows/WebView2 and assistive-technology checks remain pending. Standalone journal text, attachments, and dashboard/report aggregation remain future work.
+- The Phase 3 commit containing this record captures the verified tree. The starting commit was `349b915b152198faaa2ec20b9bd8e7b2b671dcad`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.
