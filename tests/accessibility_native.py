@@ -78,13 +78,13 @@ assert js("""
     const timestamp = times.find(time => time.parentElement.textContent.includes('Last verified'));
     return timestamp && Math.abs(Date.now() - Date.parse(timestamp.dateTime)) < 120000;
 """)
-assert js("""
+wait(lambda: js("""
     const trigger = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Restore');
     if (!trigger || trigger.disabled) return false;
     trigger.focus();
     trigger.click();
     return true;
-""")
+"""), "Restore becomes available after verification finishes")
 wait(lambda: js("""
     const dialog = document.querySelector('dialog[open]');
     return dialog && dialog.getAttribute('aria-describedby') === 'backup-confirmation-details'
