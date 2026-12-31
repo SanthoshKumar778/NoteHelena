@@ -1,5 +1,5 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@tauri-apps/api/core";
+import { useActivityGuard, useActivityLeave } from "../../lib/activityLeave";
 import { BookOpen, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/controls";
@@ -15,6 +15,7 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
   const [selected, setSelected] = useState(todayKey);
   const [working, setWorking] = useState(false);
   const transition = useRef(false);
+  const [queuedDate, setQueuedDate] = useState<string>();
   const handledAddRequest = useRef(0);
   const [deleteId, setDeleteId] = useState<string>();
   const [operationError, setOperationError] = useState<string>();
@@ -26,12 +27,14 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
     onChange();
   }, [onChange, patch]);
   const journal = useActivityDraft(onCommit);
-  const { draft, dirty, saving, flush, begin, discard } = journal;
+  const { draft, dirty, saving, flush, begin, discard, discardAfterWrite, isDirty } = journal;
+  const { confirm, prompting } = useActivityLeave();
+  useActivityGuard(active, { isDirty, flush, discard: discardAfterWrite });
   const seenHistoryRevision = useRef(historyRevision);
   useEffect(() => {
     if (seenHistoryRevision.current === historyRevision) return;
     seenHistoryRevision.current = historyRevision;
-    if (!dirty && !saving && draft && !draft.isNew) discard();
+    if (!dirty && !saving && draft && draft.revision !== null) discard();
   }, [historyRevision, dirty, saving, draft, discard]);
 
   const { entries, counts } = useMemo(() => {
@@ -47,55 +50,33 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
     return { entries, counts };
   }, [result, selected]);
 
-  useEffect(() => {
-    if (!available) return;
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    const windowHandle = getCurrentWindow();
-    void windowHandle.listen<number>("notehelena://flush-journal", async ({ payload }) => {
-      const saved = await flush();
-      if (!saved) window.location.hash = "calendar";
-      try {
-        await invoke("finish_journal_close", { saved, request: payload });
-      } catch {
-        setOperationError("The close request expired. Try closing the window again.");
-      }
-    }).then(async (stop) => {
-      if (disposed) {
-        await stop();
-        return;
-      }
-      unlisten = stop;
-      await invoke("enable_journal_close");
-    }).catch(() => setOperationError("Could not register the journal's close protection."));
-    return () => { disposed = true; unlisten?.(); };
-  }, [available, flush]);
-
-  const afterSave = useCallback(async (action: () => void | Promise<void>) => {
+  async function afterSave(action: () => void | Promise<void>, leaving = false) {
     if (transition.current) return;
     transition.current = true;
     setWorking(true);
     setOperationError(undefined);
     try {
-      if (await flush()) await action();
+      if (await (leaving ? confirm({ isDirty, flush, discard: discardAfterWrite }) : flush())) await action();
     } catch (error) {
       setOperationError(error instanceof Error ? error.message : "The journal operation failed. Try again.");
     } finally {
       transition.current = false;
       setWorking(false);
     }
-  }, [flush]);
+  }
 
+  const quickAddPending = queuedDate !== undefined || handledAddRequest.current !== addRequest;
   useEffect(() => {
-    if (!active || !available || working || handledAddRequest.current === addRequest) return;
+    if (!active || !available || working || prompting || saving || isDirty() ||
+        (!queuedDate && handledAddRequest.current === addRequest)) return;
+    const date = handledAddRequest.current !== addRequest ? todayKey() : queuedDate;
+    if (!date) return;
+    setDeleteId(undefined);
+    setSelected(date);
+    begin(date);
+    setQueuedDate(undefined);
     handledAddRequest.current = addRequest;
-    void afterSave(() => {
-      const today = todayKey();
-      setDeleteId(undefined);
-      setSelected(today);
-      begin(today);
-    });
-  }, [active, addRequest, afterSave, available, begin, working]);
+  }, [active, addRequest, available, begin, dirty, isDirty, prompting, queuedDate, saving, working]);
 
   function select(date: string) {
     if (date === selected) return;
@@ -103,14 +84,14 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
       journal.discard();
       setDeleteId(undefined);
       setSelected(date);
-    });
+    }, true);
   }
 
-  function edit(activity?: Activity) {
+  function edit(activity: Activity) {
     void afterSave(() => {
       setDeleteId(undefined);
       journal.begin(selected, activity);
-    });
+    }, true);
   }
 
   function remove(id: string) {
@@ -118,7 +99,7 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
       await deleteActivity(id);
       patch(id, null);
       onChange();
-      if (draft?.input.id === id) journal.discard();
+      if (draft?.fields.input.id === id) journal.discard();
       setDeleteId(undefined);
     });
   }
@@ -140,16 +121,18 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
                 <p className="text-xs font-semibold tracking-wide text-muted">Daily journal</p>
                 <h2 id="journal-date" className="section-title mt-2">{formatDate(selected)}</h2>
               </div>
-              <Button variant="primary" disabled={!available || result.state !== "ready" || working} onClick={() => edit()}>
+              <Button variant="primary" disabled={!available || result.state !== "ready" || working} onClick={() => setQueuedDate(selected)}>
                 <Plus aria-hidden="true" size={16} /> Add activity
               </Button>
             </div>
+            {quickAddPending && dirty && <p role="status" className="text-sm text-muted">Quick add will open after you save or discard this draft.</p>}
             {operationError && <p role="alert" className="inline-alert">{operationError}</p>}
             {draft && (
               <ActivityEditor
-                key={draft.input.id} input={draft.input} change={journal.change}
-                close={() => { void afterSave(journal.discard); }} discard={journal.discard}
-                saving={saving} dirty={dirty} isNew={draft.isNew} error={draft.error} busy={working}
+                key={draft.fields.input.id} input={draft.fields.input} change={journal.change}
+                close={() => { void afterSave(() => { journal.discard(); }); }} discard={journal.discard}
+                saving={saving} dirty={dirty} isNew={draft.revision === null} error={draft.error} busy={working}
+                conflict={draft.conflict} resolveConflict={journal.resolveConflict}
               />
             )}
             {!available ? (

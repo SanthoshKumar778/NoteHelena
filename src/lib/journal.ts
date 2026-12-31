@@ -19,10 +19,22 @@ export type Activity = Omit<ActivityInput, "timeZone"> & {
   updatedAt: number;
 };
 
-async function journalCommand<T>(command: string, args: Record<string, unknown>): Promise<T> {
+export type ActivityConflict = { activity: Activity; tagIds: string[] | null };
+
+export class ActivityConflictError extends Error {
+  constructor(message: string, readonly current: ActivityConflict) {
+    super(message);
+  }
+}
+
+export async function journalCommand<T>(command: string, args: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);
   } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error &&
+        error.code === "activity_conflict" && "conflict" in error) {
+      throw new ActivityConflictError(invokeError(error, "Activity changed.").message, error.conflict as ActivityConflict);
+    }
     throw invokeError(error, "The journal operation failed. Try again.");
   }
 }
@@ -31,8 +43,8 @@ export function listActivities(start: string, end: string) {
   return journalCommand<Activity[]>("list_activities", { start, end });
 }
 
-export function saveActivity(input: ActivityInput, create: boolean) {
-  return journalCommand<Activity>("save_activity", { input, create });
+export function saveActivity(input: ActivityInput, expectedUpdatedAt: number | null) {
+  return journalCommand<Activity>("save_activity", { input, expectedUpdatedAt });
 }
 
 export function deleteActivity(id: string) {

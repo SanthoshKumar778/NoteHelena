@@ -1,12 +1,12 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Button } from "../../components/controls";
-import type { ActivityInput } from "../../lib/journal";
+import type { ActivityConflict, ActivityInput } from "../../lib/journal";
 
 const field = "entry-field";
 const label = "grid min-w-0 gap-1.5 text-sm font-medium";
 
 export function ActivityEditor({
-  input, change, close, discard, busy, saving, dirty, isNew, error, children,
+  input, change, close, discard, busy, saving, dirty, isNew, error, conflict, resolveConflict, children,
 }: {
   input: ActivityInput;
   change: (patch: Partial<ActivityInput>) => void;
@@ -17,8 +17,11 @@ export function ActivityEditor({
   dirty: boolean;
   isNew: boolean;
   error?: string;
+  conflict?: ActivityConflict;
+  resolveConflict?: (action: "reload" | "merge") => void;
   children?: ReactNode;
 }) {
+  const title = useRef<HTMLInputElement>(null);
   const status = saving ? "Saving…" : dirty ? "Unsaved changes" : isNew ? "New draft" : "Saved";
   return (
     <form
@@ -30,10 +33,20 @@ export function ActivityEditor({
         {!error && <span role="status" className="text-xs text-muted">{status}</span>}
       </div>
       {error && <p role="alert" className="inline-alert">{error}</p>}
+      {conflict && (
+        <section aria-label="Activity edit conflict" className="space-y-2">
+          <p className="text-sm">Your draft is intact. Reload discards it. Merge and retry keeps the fields you changed, including any fields both editors changed, and uses the saved values for the rest.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => resolveConflict?.("reload")}>Reload saved version</Button>
+            <Button onClick={() => title.current?.focus()}>Keep editing</Button>
+            <Button variant="primary" onClick={() => resolveConflict?.("merge")}>Merge and retry</Button>
+          </div>
+        </section>
+      )}
       <fieldset disabled={busy} className="min-w-0 space-y-3">
         <label className={label}>
           Title
-          <input autoFocus required maxLength={160} value={input.title} className={field}
+          <input ref={title} autoFocus required maxLength={160} value={input.title} className={field}
             onChange={(event) => change({ title: event.target.value })} />
         </label>
         <label className={label}>
@@ -72,7 +85,7 @@ export function ActivityEditor({
         {children}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" disabled={busy || (!dirty && isNew)}>
+        <Button type="submit" variant="primary" disabled={busy || Boolean(conflict) || (!dirty && isNew)}>
           {error ? "Retry and close" : dirty ? "Save and close" : "Close editor"}
         </Button>
         {(dirty || isNew) && <Button disabled={busy || saving} onClick={discard}>{dirty ? "Discard unsaved changes" : "Cancel draft"}</Button>}

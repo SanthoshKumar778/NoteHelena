@@ -72,8 +72,15 @@ impl Storage {
     }
 
     pub fn delete_tag(&mut self, id: &str) -> Result<(), JournalError> {
-        self.connection
-            .execute("DELETE FROM tags WHERE id=?1", [tag_id(id)?])?;
+        let id = tag_id(id)?;
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "UPDATE calendar_events SET updated_at = max(updated_at + 1, ?1)
+             WHERE id IN (SELECT activity_id FROM activity_tags WHERE tag_id = ?2)",
+            params![chrono::Utc::now().timestamp_millis(), id],
+        )?;
+        transaction.execute("DELETE FROM tags WHERE id=?1", [id])?;
+        transaction.commit()?;
         Ok(())
     }
 }

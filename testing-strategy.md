@@ -6,7 +6,7 @@ Use disposable local profiles and synthetic records. Keep application files, tes
 | --- | --- |
 | Frontend | Run `npm test` for capability, CSP, package configuration, and semantic palette assertions. Run `npm run build` for TypeScript and the packaged assets. |
 | Rust and SQLite | Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features`. The suite exercises real databases, numbered migrations, foreign keys, activity and tag changes, goals and habits, aggregation, CSV, backup, restore, and a writer terminated while a transaction is open. |
-| Native IPC | Exercise normal actions from the production webview. Check that generic filesystem and window-destroy commands are denied, invalid request arguments are rejected, external navigation and popups are blocked, and the close flow saves a valid draft or leaves an invalid draft open. |
+| Native IPC | Exercise normal actions from the production webview. Check that generic filesystem and window-destroy commands are denied, invalid request arguments are rejected, external navigation and popups are blocked, and Save, Discard, and Cancel resolve native close requests for both activity editors. A failed save leaves the editor and draft open. |
 | Production SCA | Run `npm audit` and `cargo audit` for the lockfiles. Record identified advisories, dependency updates, and unresolved maintenance warnings. |
 | Performance | Check a disposable large history for bounded pages and stable keyset cursors, then check reports and UI responsiveness while the automatic backup runs. Record fixture sizes and timings separately from Windows acceptance. |
 | Accessibility | Check visible keyboard focus, skip navigation, disclosure and confirmation controls, reduced motion, both themes, and resizing. Contrast assertions cover the base semantic text and focus colors. Check system accessibility and DPI on Windows. |
@@ -15,3 +15,18 @@ Use disposable local profiles and synthetic records. Keep application files, tes
 The Windows release acceptance test uses a clean x64 Windows VM and another profile from a previous installation. Disable networking before clean installation and first launch, verify WebView2 provisioning, then create and restart with real journal, goal, and habit fixtures. Verify search, CSV export, manual and automatic backups, and restore. Confirm preserved data after upgrading and uninstalling. Test keyboard-only flows and Narrator at multiple display scaling settings.
 
 See [Windows installation](WINDOWS_INSTALLATION.md) for build commands and the release checklist.
+
+
+## Activity editing regression
+
+On Linux with the Tauri build prerequisites, Python 3, curl, Xvfb, xdotool, and WebKitWebDriver installed, run:
+
+```sh
+npm test
+npm run build
+(cd src-tauri && cargo fmt --check && cargo test --locked --features custom-protocol)
+(cd src-tauri && cargo build --locked --features custom-protocol)
+dbus-run-session -- bash tests/activity-editing-native.sh
+```
+
+The native test uses a temporary app profile and a packaged renderer. It submits competing edits through the real IPC commands and checks the committed SQLite values. A temporary SQLite trigger exercises failed writes. The suite covers both conflict directions, draft preservation, merge and reload, native Save/Discard/Cancel, cancellation of navigation, and replay of one queued add after a retry. The Windows WebView2 close and navigation pass remains separate.

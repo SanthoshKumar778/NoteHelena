@@ -1,38 +1,41 @@
-import { useEffect, useRef, useState } from "react";
-import { saveHistoryActivity, type HistoricalActivity, type Tag } from "../../lib/history";
-import type { ActivityInput } from "../../lib/journal";
-import { useMutation } from "../../lib/useMutation";
+import { useCallback, useEffect, useRef } from "react";
+import type { HistoricalActivity, Tag } from "../../lib/history";
+import { useActivityGuard } from "../../lib/activityLeave";
 import { ActivityEditor } from "../calendar/ActivityEditor";
+import { useActivityDraft } from "../calendar/useActivityDraft";
 import { TagChoices } from "./HistoryFilters";
 
-export function HistoryEditor({ record, tags, cancel, saved }: {
-  record: HistoricalActivity; tags: Tag[]; cancel: () => void; saved: () => void;
+export function HistoryEditor({ active, record, tags, cancel, saved }: {
+  active: boolean; record: HistoricalActivity; tags: Tag[]; cancel: () => void; saved: () => void;
 }) {
-  const [input, setInput] = useState<ActivityInput>(() => ({
-    ...record.activity, timeZone: record.activity.timeZone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
-  }));
-  const [selected, setSelected] = useState(() => record.tags.map((tag) => tag.id));
-  const [dirty, setDirty] = useState(false);
+  const journal = useActivityDraft(saved, "history", record);
+  const { draft, dirty, saving } = journal;
   const section = useRef<HTMLElement>(null);
-  const { busy, error, run } = useMutation(saved);
-  useEffect(() => { section.current?.scrollIntoView({ block: "nearest" }); }, []);
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+  const discard = journal.discardAfterWrite;
+  const leaveDiscard = useCallback(async () => {
+    if (!await discard()) return false;
+    cancelRef.current();
+    return true;
+  }, [discard]);
+  useActivityGuard(active, { ...journal, discard: leaveDiscard });
+  useEffect(() => {
+    section.current?.scrollIntoView({ block: "nearest" });
+  }, []);
 
-  function save() {
-    if (!dirty) { cancel(); return; }
-    void run(() => saveHistoryActivity(input, selected, record.activity.updatedAt));
-  }
+  // The close/navigation guard can discard the draft before the route changes.
+  if (!draft) return null;
 
   return (
     <section ref={section} aria-label="Edit historical activity">
-      <ActivityEditor input={input} change={(patch) => {
-        setInput((current) => ({ ...current, ...patch })); setDirty(true);
-      }} close={save} discard={cancel} busy={busy} saving={busy} dirty={dirty} isNew={false} error={error}>
+      <ActivityEditor input={draft.fields.input} change={journal.change}
+        close={async () => { if (await journal.flush()) cancel(); }}
+        discard={cancel} busy={saving} saving={saving} dirty={dirty} isNew={false} error={draft.error}
+        conflict={draft.conflict} resolveConflict={journal.resolveConflict}>
         <fieldset className="border-t border-rule pt-2">
           <legend className="text-sm font-semibold">Activity tags</legend>
-          <TagChoices tags={tags} selected={selected} toggle={(id) => {
-            setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
-            setDirty(true);
-          }} />
+          <TagChoices tags={tags} selected={draft.fields.tags} toggle={journal.toggleTag} />
         </fieldset>
       </ActivityEditor>
     </section>

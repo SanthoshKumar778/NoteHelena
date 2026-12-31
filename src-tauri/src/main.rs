@@ -34,11 +34,21 @@ struct StorageStatus {
 struct CommandError {
     code: &'static str,
     message: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<ActivityConflict>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivityConflict {
+    activity: Box<Activity>,
+    tag_ids: Option<Vec<String>>,
 }
 
 impl CommandError {
     fn storage_unavailable() -> Self {
         Self {
+            conflict: None,
             code: "storage_unavailable",
             message: "Local storage is unavailable. Check the local application logs and restart NoteHelena.",
         }
@@ -69,10 +79,17 @@ impl From<JournalError> for CommandError {
     fn from(error: JournalError) -> Self {
         match error {
             JournalError::Invalid(message) => Self {
+                conflict: None,
                 code: "invalid_activity",
                 message,
             },
+            JournalError::Conflict(activity, tag_ids) => Self {
+                code: "activity_conflict",
+                message: "This activity changed since you opened it.",
+                conflict: Some(ActivityConflict { activity, tag_ids }),
+            },
             JournalError::NotFound => Self {
+                conflict: None,
                 code: "activity_not_found",
                 message: "This activity no longer exists.",
             },
@@ -82,6 +99,7 @@ impl From<JournalError> for CommandError {
                     error.sqlite_error_code()
                 );
                 Self {
+                    conflict: None,
                     code: "journal_database_error",
                     message: "The journal could not access local storage. Try again.",
                 }
@@ -124,9 +142,12 @@ async fn list_activities(
 async fn save_activity(
     app: AppHandle,
     input: ActivityInput,
-    create: bool,
+    expected_updated_at: Option<i64>,
 ) -> Result<Activity, CommandError> {
-    storage_operation(app, move |storage| storage.save_activity(input, create)).await
+    storage_operation(app, move |storage| {
+        storage.save_activity(input, expected_updated_at)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -138,16 +159,19 @@ impl From<ProductivityError> for CommandError {
     fn from(error: ProductivityError) -> Self {
         match error {
             ProductivityError::Invalid(message) => Self {
+                conflict: None,
                 code: "invalid_productivity_input",
                 message,
             },
             ProductivityError::Missing(message) => Self {
+                conflict: None,
                 code: "productivity_record_missing",
                 message,
             },
             ProductivityError::Export(error) => {
                 log::error!("Report export failed ({:?})", error.kind());
                 Self {
+                    conflict: None,
                     code: "report_export_failed",
                     message: "Could not save the CSV in the local exports folder. Check available space and folder permissions, then try again.",
                 }
@@ -158,6 +182,7 @@ impl From<ProductivityError> for CommandError {
                     error.sqlite_error_code()
                 );
                 Self {
+                    conflict: None,
                     code: "productivity_database_error",
                     message: "Could not access your productivity data. Try again.",
                 }
@@ -312,7 +337,7 @@ async fn save_history_activity(
     input: ActivityInput,
     tag_ids: Vec<String>,
     expected_updated_at: i64,
-) -> Result<(), CommandError> {
+) -> Result<Activity, CommandError> {
     storage_operation(app, move |storage| {
         storage.save_history_activity(input, tag_ids, expected_updated_at)
     })

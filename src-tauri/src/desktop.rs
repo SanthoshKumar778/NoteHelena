@@ -1,6 +1,6 @@
 use notehelena::storage::windows_data_root;
 use serde::Deserialize;
-use std::{path::PathBuf, sync::Mutex, time::Duration};
+use std::{path::PathBuf, sync::Mutex};
 use tauri::webview::NewWindowResponse;
 use tauri::{
     App, Emitter, EventTarget, Manager, State, Url, WebviewWindow, WebviewWindowBuilder, Window,
@@ -22,6 +22,7 @@ pub struct JournalClose(Mutex<CloseState>);
 pub fn enable_journal_close(state: State<'_, JournalClose>) {
     if let Ok(mut close) = state.0.lock() {
         close.armed = true;
+        close.pending = None;
     }
 }
 
@@ -79,17 +80,6 @@ pub fn on_close_requested(window: &Window, event: &WindowEvent) {
         close.pending = None;
         return;
     }
-    let app = window.app_handle().clone();
-    tauri::async_runtime::spawn(async move {
-        // An interrupted renderer can retry without an old response authorizing a new close.
-        tokio::time::sleep(Duration::from_secs(15)).await;
-        let state = app.state::<JournalClose>();
-        if let Ok(mut close) = state.0.lock() {
-            if close.pending == Some(request) {
-                close.pending = None;
-            }
-        };
-    });
 }
 
 #[derive(Deserialize)]

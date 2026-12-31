@@ -10,7 +10,7 @@ use crate::{
     local_date::parse_local_date,
     storage::Storage,
 };
-use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, types::Value, Connection};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -280,26 +280,23 @@ impl Storage {
         input: ActivityInput,
         selected: Vec<String>,
         expected_updated_at: i64,
-    ) -> Result<(), JournalError> {
+    ) -> Result<Activity, JournalError> {
         let activity = activity_id(&input.id)?.to_string();
         let selected = tag_ids(&selected)?;
         let transaction = self.connection.transaction()?;
-        let updated_at: i64 = transaction
-            .query_row(
-                "SELECT updated_at FROM calendar_events WHERE id=?1",
-                [&activity],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(JournalError::NotFound)?;
-        if updated_at != expected_updated_at {
-            return Err(JournalError::Invalid("This activity changed since you opened it. Close the editor and reopen the latest version."));
-        }
-        write_activity(&transaction, input, false)?;
         let existing: BTreeSet<_> = activity_tags(&transaction, &activity)?
             .into_iter()
             .map(|tag| tag.id)
             .collect();
+        let updated = match write_activity(&transaction, input, Some(expected_updated_at)) {
+            Err(JournalError::Conflict(current, _)) => {
+                return Err(JournalError::Conflict(
+                    current,
+                    Some(existing.into_iter().collect()),
+                ));
+            }
+            result => result?,
+        };
         for tag in existing.difference(&selected) {
             transaction.execute(
                 "DELETE FROM activity_tags WHERE activity_id=?1 AND tag_id=?2",
@@ -318,6 +315,6 @@ impl Storage {
             }
         }
         transaction.commit()?;
-        Ok(())
+        Ok(updated)
     }
 }

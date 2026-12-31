@@ -19,7 +19,7 @@ pub struct ActivityInput {
     pub completed: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
     pub(crate) id: String,
@@ -39,6 +39,7 @@ pub struct Activity {
 pub enum JournalError {
     Invalid(&'static str),
     NotFound,
+    Conflict(Box<Activity>, Option<Vec<String>>),
     Database(rusqlite::Error),
 }
 
@@ -159,10 +160,10 @@ impl Storage {
     pub fn save_activity(
         &mut self,
         input: ActivityInput,
-        create: bool,
+        expected_updated_at: Option<i64>,
     ) -> Result<Activity, JournalError> {
         let transaction = self.connection.transaction()?;
-        let activity = write_activity(&transaction, input, create)?;
+        let activity = write_activity(&transaction, input, expected_updated_at)?;
         transaction.commit()?;
         Ok(activity)
     }
@@ -178,7 +179,7 @@ impl Storage {
 pub(crate) fn write_activity(
     transaction: &rusqlite::Transaction<'_>,
     input: ActivityInput,
-    create: bool,
+    expected_updated_at: Option<i64>,
 ) -> Result<Activity, JournalError> {
     let id = id(&input.id)?.to_string();
     let day = date(&input.date)?;
@@ -217,22 +218,64 @@ pub(crate) fn write_activity(
         }
     };
 
+    let current = transaction
+        .query_row(
+            &format!("SELECT {FIELDS} FROM calendar_events WHERE id = ?1"),
+            [&id],
+            read_activity,
+        )
+        .optional()?;
     let now = Utc::now().timestamp_millis();
-    let changed = transaction.execute(
-        "INSERT INTO calendar_events (id, title, description, activity_date, category, completed,
-             start_date, end_date, start_at, end_at, time_zone, created_at, updated_at)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12
-         WHERE ?13 OR EXISTS (SELECT 1 FROM calendar_events WHERE id = ?1)
-         ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description,
-            activity_date = excluded.activity_date, category = excluded.category,
-            completed = excluded.completed, start_date = excluded.start_date, end_date = excluded.end_date,
-            start_at = excluded.start_at, end_at = excluded.end_at, time_zone = excluded.time_zone,
-            updated_at = max(calendar_events.updated_at + 1, excluded.updated_at)",
-        params![id, title, input.description, input.date, category, input.completed, start_date,
-            end_date, start_at, end_at, zone, now, create],
-    )?;
-    if changed == 0 {
-        return Err(JournalError::NotFound);
+    match (current, expected_updated_at) {
+        (Some(current), None)
+            if current.title == title
+                && current.description == input.description
+                && current.date == input.date
+                && current.category == category
+                && current.completed == input.completed
+                && current.start_time == input.start_time
+                && current.end_time == input.end_time
+                && current.time_zone.as_deref() == zone =>
+        {
+            return Ok(current)
+        }
+        (Some(current), Some(expected)) if current.updated_at == expected => {
+            let changed = transaction.execute(
+                "UPDATE calendar_events SET title=?2, description=?3, activity_date=?4,
+                    category=?5, completed=?6, start_date=?7, end_date=?8, start_at=?9,
+                    end_at=?10, time_zone=?11, updated_at=max(updated_at+1, ?12)
+                 WHERE id=?1 AND updated_at=?13",
+                params![
+                    id,
+                    title,
+                    input.description,
+                    input.date,
+                    category,
+                    input.completed,
+                    start_date,
+                    end_date,
+                    start_at,
+                    end_at,
+                    zone,
+                    now,
+                    expected
+                ],
+            )?;
+            if changed != 1 {
+                return Err(JournalError::NotFound);
+            }
+        }
+        (Some(current), _) => return Err(JournalError::Conflict(Box::new(current), None)),
+        (None, Some(_)) => return Err(JournalError::NotFound),
+        (None, None) => {
+            transaction.execute(
+                "INSERT INTO calendar_events (id, title, description, activity_date, category,
+                    completed, start_date, end_date, start_at, end_at, time_zone, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+                params![id, title, input.description, input.date, category, input.completed,
+                    start_date, end_date, start_at, end_at, zone, now],
+            )?;
+        }
     }
     let activity = transaction
         .query_row(
@@ -268,14 +311,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut storage = Storage::open(root.path()).unwrap();
         let first = storage
-            .save_activity(activity("2024-02-29", "First"), true)
+            .save_activity(activity("2024-02-29", "First"), None)
             .unwrap();
         let mut other = activity("2024-02-29", "Second");
         let other_id = other.id.clone();
-        storage.save_activity(other, true).unwrap();
+        storage.save_activity(other, None).unwrap();
         other = activity("2024-02-29", "Second");
         other.id.clone_from(&other_id);
-        let retried = storage.save_activity(other, true).unwrap();
+        let retried = storage.save_activity(other, None).unwrap();
         assert_eq!(retried.id, other_id);
         assert_eq!(
             storage
@@ -289,7 +332,7 @@ mod tests {
         edit.completed = true;
         edit.start_time = "09:15".into();
         edit.end_time = "10:45".into();
-        let changed = storage.save_activity(edit, false).unwrap();
+        let changed = storage.save_activity(edit, Some(first.updated_at)).unwrap();
         assert!(changed.completed);
         assert_eq!(changed.title, "Moved");
         assert_eq!(changed.created_at, first.created_at);
@@ -323,7 +366,7 @@ mod tests {
         let mut storage = Storage::open(root.path()).unwrap();
         for invalid in ["2023-02-29", "2024-2-09", "0000-01-01", "9999-12-31"] {
             assert!(matches!(
-                storage.save_activity(activity(invalid, "X"), true),
+                storage.save_activity(activity(invalid, "X"), None),
                 Err(JournalError::Invalid(_))
             ));
         }
@@ -337,7 +380,7 @@ mod tests {
             invalid.start_time = start.into();
             invalid.end_time = end.into();
             assert!(matches!(
-                storage.save_activity(invalid, true),
+                storage.save_activity(invalid, None),
                 Err(JournalError::Invalid(_))
             ));
         }
@@ -350,11 +393,11 @@ mod tests {
             Err(JournalError::Invalid(_))
         ));
         assert!(matches!(
-            storage.save_activity(activity("2024-03-01", "X"), false),
+            storage.save_activity(activity("2024-03-01", "X"), Some(1)),
             Err(JournalError::NotFound)
         ));
         assert!(matches!(
-            storage.save_activity(activity("2024-03-01", "  "), true),
+            storage.save_activity(activity("2024-03-01", "  "), None),
             Err(JournalError::Invalid(_))
         ));
         assert!(storage
@@ -366,7 +409,7 @@ mod tests {
             let mut valid = activity(day, "Valid across DST");
             valid.start_time = "00:30".into();
             valid.end_time = "03:30".into();
-            let saved = storage.save_activity(valid, true).unwrap();
+            let saved = storage.save_activity(valid, None).unwrap();
             let hours: i64 = storage
                 .connection
                 .query_row(
@@ -377,6 +420,55 @@ mod tests {
                 .unwrap();
             assert_eq!(hours, expected_hours);
         }
+    }
+
+    #[test]
+    fn updates_and_creation_retries_cannot_overwrite_a_committed_revision() {
+        let root = tempfile::tempdir().unwrap();
+        let mut storage = Storage::open(root.path()).unwrap();
+        let initial = activity("2024-02-29", "Original");
+        let id = initial.id.clone();
+        let first = storage.save_activity(initial, None).unwrap();
+        let edit = |title| ActivityInput {
+            id: id.clone(),
+            ..activity("2024-02-29", title)
+        };
+        let retry = storage.save_activity(edit("Original"), None).unwrap();
+        assert_eq!(retry.updated_at, first.updated_at);
+
+        let next = storage
+            .save_history_activity(edit("From History"), vec![], first.updated_at)
+            .unwrap();
+        assert!(next.updated_at > first.updated_at);
+        for expected in [Some(first.updated_at), None] {
+            match storage.save_activity(edit("Old draft"), expected) {
+                Err(JournalError::Conflict(current, None)) => {
+                    assert_eq!(current.updated_at, next.updated_at);
+                    assert_eq!(current.title, "From History");
+                }
+                result => panic!("expected conflict, got {result:?}"),
+            }
+            let value: (String, i64) = storage
+                .connection
+                .query_row(
+                    "SELECT title, updated_at FROM calendar_events WHERE id=?1",
+                    [&id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(value, ("From History".into(), next.updated_at));
+        }
+        let resolved = storage
+            .save_activity(edit("Merged"), Some(next.updated_at))
+            .unwrap();
+        assert_eq!(resolved.title, "Merged");
+        assert_eq!(
+            storage
+                .list_activities("2024-02-29", "2024-03-01")
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

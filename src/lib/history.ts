@@ -1,4 +1,4 @@
-import type { Activity, ActivityInput } from "./journal";
+import { journalCommand, type Activity, type ActivityInput } from "./journal";
 import { productivityCommand } from "./productivity";
 
 export type Tag = { id: string; name: string };
@@ -26,7 +26,7 @@ export function searchHistory(filter: HistoryFilter, cursor: HistoryCursor | nul
   return productivityCommand<HistoryPage>("search_history", { filter: { ...filter, cursor } });
 }
 export function saveHistoryActivity(input: ActivityInput, tagIds: string[], expectedUpdatedAt: number) {
-  return productivityCommand<void>("save_history_activity", { input, tagIds, expectedUpdatedAt });
+  return journalCommand<Activity>("save_history_activity", { input, tagIds, expectedUpdatedAt });
 }
 export function saveTag(input: Tag, create: boolean) {
   return productivityCommand<void>("save_tag", { input, create });

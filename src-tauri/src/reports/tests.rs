@@ -17,7 +17,7 @@ fn record(storage: &mut Storage, date: &str, category: &str, completed: bool) {
                 time_zone: "UTC".into(),
                 completed,
             },
-            true,
+            None,
         )
         .unwrap();
 }

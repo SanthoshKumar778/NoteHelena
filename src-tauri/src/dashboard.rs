@@ -292,7 +292,7 @@ mod tests {
             ("2024-03-02", "Home", false),
         ] {
             storage
-                .save_activity(activity(date, category, completed), true)
+                .save_activity(activity(date, category, completed), None)
                 .unwrap();
         }
 
@@ -374,14 +374,16 @@ mod tests {
         let date = "2025-01-01";
         let mut entry = activity(date, "Work", false);
         let id = entry.id.clone();
-        storage.save_activity(entry, true).unwrap();
+        let saved = storage.save_activity(entry, None).unwrap();
         let first = storage.dashboard_overview(date, date, Grain::Week).unwrap();
         assert_eq!(first.today.pending, 1);
         assert_eq!(first.current.start, "2024-12-29");
 
         entry = activity("2024-12-31", "Home", true);
         entry.id = id.clone();
-        storage.save_activity(entry, false).unwrap();
+        storage
+            .save_activity(entry, Some(saved.updated_at))
+            .unwrap();
         let updated = storage.dashboard_overview(date, date, Grain::Week).unwrap();
         assert_eq!(updated.today, Counts::default());
         assert_eq!(

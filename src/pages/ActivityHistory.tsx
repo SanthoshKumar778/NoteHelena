@@ -76,8 +76,8 @@ export function ActivityHistory({ active, revision, onChange }: {
               </div>
             </div>
             {editing && (
-              <HistoryEditor key={editing.activity.id} record={editing} tags={choices.tags}
-                cancel={() => setEditing(undefined)} saved={() => { setEditing(undefined); onChange(); }} />
+              <HistoryEditor active={active} key={editing.activity.id} record={editing} tags={choices.tags}
+                cancel={() => setEditing(undefined)} saved={onChange} />
             )}
             <section aria-label="Activity results" className="min-w-0 space-y-4">
               <div className="section-rule">

@@ -102,7 +102,7 @@ fn combines_text_category_status_inclusive_dates_and_all_selected_tags() {
                     id: input.id.clone(),
                     ..activity(date, &title)
                 },
-                true,
+                None,
             )
             .unwrap();
         storage
@@ -171,7 +171,7 @@ fn synchronizes_journal_updates_tag_renames_and_cascades_and_persists_on_restart
     ));
     let source = activity("2021-12-31", "Original");
     let id = source.id.clone();
-    let saved = storage.save_activity(source, true).unwrap();
+    let saved = storage.save_activity(source, None).unwrap();
     let edit = |title| ActivityInput {
         id: id.clone(),
         ..activity("2021-12-31", title)
@@ -186,7 +186,7 @@ fn synchronizes_journal_updates_tag_renames_and_cascades_and_persists_on_restart
     ));
     assert!(titles(&storage, filter("rollback")).is_empty());
     assert!(titles(&storage, filter("ete")).is_empty());
-    storage
+    let updated = storage
         .save_history_activity(
             edit("Retitled"),
             vec![tag.clone(), secondary.clone(), tag.clone()],
@@ -197,11 +197,11 @@ fn synchronizes_journal_updates_tag_renames_and_cascades_and_persists_on_restart
     assert!(titles(&storage, filter("original")).is_empty());
     assert!(matches!(
         storage.save_history_activity(edit("Stale"), vec![], saved.updated_at),
-        Err(JournalError::Invalid(_))
+        Err(JournalError::Conflict(..))
     ));
 
     let changed = storage
-        .save_activity(edit("Journal update"), false)
+        .save_activity(edit("Journal update"), Some(updated.updated_at))
         .unwrap();
     assert_eq!(titles(&storage, filter("journal ete")), ["Journal update"]);
     storage

@@ -15,6 +15,7 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 7. Activity history and advanced search | 100% | Paginated activity timeline and list, combined filters and sorting, FTS5, and reusable tags | Approved |
 | 8. Storage and recovery | 100% | Storage accounting and folder access, automatic and manual backups, retention, archive validation, staged restore, and rollback | Approved |
 | 9. Windows production readiness | 90% | IPC hardening, performance and recovery tests, and native Windows x64 packaging and upgrade verification | Offline WebView2 provisioning, DPI, Narrator, signing, and release approval |
+| 10. Data integrity and editing reliability | 100% | Audit H1, H2, and M4 corrected and verified on Linux | Approval before backup recovery and Windows WebView2 acceptance |
 
 ## Phase 0 record
 
@@ -119,5 +120,13 @@ Percentages measure completion against each phase's scope and exit check in the 
 - A 50,044-record Linux fixture migrated and reached the dashboard in 2.4 seconds. In that run the debug desktop returned the first 40 broad search results in 364 ms and the dashboard query in 230 ms while creating an automatic backup. Navigation retained the first 80 history results. These measurements include IPC and are local samples.
 - On Windows Server 2025, the separate native Rust job passed. The x64 NSIS installer smoke also passed clean install, Phase 8 upgrade, WebView launch, shutdown, restart, and preservation of both legacy and new profiles after uninstall and reinstall. [Windows tests](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52904565630/job/163787157280) · [Installer smoke](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52903067681/job/163782249100)
 - Commit `38cfd441afd6c20e93b85d5cb0557d3516227344` contains the Phase 9 application changes. Subsequent commits corrected Windows test and CI setup and recorded the verification. The starting commit was `d4267fd16b93552f55b3773abaf4eb7bb3768f6f`. Release approval remains pending.
+
+## Phase 10 record
+
+- H1. Calendar and History use one optimistic revision contract. Stale requests return a structured conflict. The editor keeps the draft and offers reload, continued editing, or an explicit merge and retry. Identical creation retries return the original SQLite row.
+- H2. Both activity editors use Save, Discard, and Cancel for route changes and the native close handshake. A failing save keeps the draft open. Goal and habit forms and tag management also have unsaved form state, which remains outside the activity-editor scope.
+- M4. The Calendar keeps one pending quick-add intent while the existing draft is dirty. Saving or discarding the blocking draft opens a single new draft. The same UUID is reused for write retries.
+- Verification. The production frontend build, 3 frontend checks, formatting, Linux desktop compilation, 45 Rust tests, and the checked-in Linux Tauri editing regression passed. The native regression compared committed SQLite values after both conflict directions, a forced storage error, and window restarts.
+- Schema 5 and existing profiles are compatible. Native Windows WebView2 behavior was not retested in Phase 10. Backup findings H3 and H4 and the remaining Windows release gates await separate work. This phase started from the audited documentation commit `96f716d1e4a3f259a4ab464aa21f4fde30a601f4`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.
