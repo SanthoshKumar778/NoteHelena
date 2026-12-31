@@ -1,11 +1,11 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { AlignLeft, Grid2X2, Moon, Sprout, Sun } from "lucide-react";
+import { AlignLeft, Grid2X2, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Tooltip } from "../components/controls";
 import { useNavigationDensity, type Theme } from "../lib/preferences";
 import { TopNavigation } from "./TopNavigation";
 import type { PageId } from "./navigation";
-import { WindowTitleBar } from "./WindowTitleBar";
+import { WindowControls } from "./WindowControls";
 
 type Props = {
   page: { id: PageId; title: string };
@@ -15,6 +15,7 @@ type Props = {
 };
 
 export function AppShell({ page, theme, setTheme, children }: Props) {
+  const desktop = isTauri();
   const { compact, toggleDensity } = useNavigationDensity();
   const scroller = useRef<HTMLElement>(null);
   const lastPage = useRef(page.id);
@@ -52,16 +53,10 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
       }}>Skip to workspace</a>
       <div className="ambient-fog" aria-hidden="true"><span /><span /><span /></div>
       <header className="app-chrome relative z-20 shrink-0">
-        {isTauri() && <WindowTitleBar title={`${page.title} · NoteHelena`} />}
-        <div className="chrome-layout mx-auto max-w-360 px-[clamp(0.8rem,2.7vw,2.5rem)]">
-          <a href="#dashboard" aria-label="NoteHelena home" className="flex w-fit min-w-0 items-center gap-2.5 [grid-area:brand]">
-            <span className="grid size-9 shrink-0 place-items-center rounded-control border border-caramel/55 bg-mocha text-latte">
-              <Sprout aria-hidden="true" size={19} strokeWidth={1.65} />
-            </span>
-            <span className="font-display text-[1.85rem] leading-none tracking-[-0.025em]">NoteHelena</span>
-          </a>
+        <div className="chrome-layout">
           <TopNavigation page={page.id} compact={compact} />
-          <div className="flex items-center justify-end gap-1 [grid-area:controls]">
+          <div className="chrome-spacer" aria-hidden="true" data-tauri-drag-region={desktop ? "deep" : undefined} />
+          <div className="flex shrink-0 items-center gap-1">
             <Tooltip label={densityLabel} align="end">
               <Button aria-label={densityLabel} aria-controls="main-navigation" variant="chrome" iconOnly onClick={toggleDensity}>
                 <DensityIcon size={17} aria-hidden="true" />
@@ -73,6 +68,7 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
               </Button>
             </Tooltip>
           </div>
+          {desktop && <WindowControls />}
         </div>
       </header>
       <main ref={scroller} id="workspace-main" tabIndex={-1} aria-label={page.title} className="@container relative min-h-0 min-w-0 flex-1 overflow-y-auto">

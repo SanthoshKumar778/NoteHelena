@@ -1,8 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, Sprout, Square, X } from "lucide-react";
+import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-export function WindowTitleBar({ title }: { title: string }) {
+export function WindowControls() {
   const [desktopWindow] = useState(getCurrentWindow);
   const [maximized, setMaximized] = useState(true);
   const [controlError, setControlError] = useState(false);
@@ -31,23 +31,17 @@ export function WindowTitleBar({ title }: { title: string }) {
   const SizeIcon = maximized ? Copy : Square;
 
   return (
-    <div className="window-titlebar">
-      <div className="window-titlebar-drag" data-tauri-drag-region="deep">
-        <Sprout size={15} aria-hidden="true" />
-        <span className="truncate">{title}</span>
-      </div>
+    <div className="window-controls" role="group" aria-label="Window controls">
       {controlError && <span className="window-control-error" role="alert">Window action failed. Try again.</span>}
-      <div className="window-controls" role="group" aria-label="Window controls">
-        <button type="button" title="Minimize window" aria-label="Minimize window" onClick={() => run(desktopWindow.minimize())}>
-          <Minus size={15} aria-hidden="true" />
-        </button>
-        <button type="button" title={sizeLabel} aria-label={sizeLabel} onClick={() => run(desktopWindow.toggleMaximize())}>
-          <SizeIcon size={13} aria-hidden="true" />
-        </button>
-        <button type="button" title="Close window" aria-label="Close window" onClick={() => run(desktopWindow.close())}>
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
+      <button type="button" title="Minimize window" aria-label="Minimize window" onClick={() => run(desktopWindow.minimize())}>
+        <Minus size={15} aria-hidden="true" />
+      </button>
+      <button type="button" title={sizeLabel} aria-label={sizeLabel} onClick={() => run(desktopWindow.toggleMaximize())}>
+        <SizeIcon size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="Close window" aria-label="Close window" onClick={() => run(desktopWindow.close())}>
+        <X size={16} aria-hidden="true" />
+      </button>
     </div>
   );
 }
