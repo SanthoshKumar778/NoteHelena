@@ -19,6 +19,7 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 11. Backup disaster recovery | 100% | Audit H3 and H4 corrected and verified on Linux | Approval and native Windows recovery acceptance |
 | 12. Product consistency | 100% | Audit M1, M2, and M6 corrected | Approval and Windows desktop acceptance |
 | 13. Performance and accessibility | 100% of available scope | Release profiling, smaller projections, safer restore cleanup, status labels, and Linux accessibility checks | Native Windows accessibility and final production verification |
+| 14. Final Windows verification and release preparation | 100% of available scope | Windows CI verification, downloadable installer and checksum comparison, Linux release regressions, and readiness report | Offline WebView2 provisioning from an absent runtime, Windows client accessibility and scaling, signing, and release approval |
 
 ## Phase 0 record
 
@@ -153,5 +154,13 @@ Percentages measure completion against each phase's scope and exit check in the 
 - L1 and L2. Calendar uses Pending and Dashboard identifies bounded previews. Backup records label cached verification, display the actual last check when known, and distinguish explicit re-verification. Restores still perform a fresh check.
 - L3. Added keyboard date navigation, focus restoration after deletion and backup confirmation, goal event figures in the trend table, and stronger chart contrast. Native Linux keyboard checks and responsive browser checks passed. Windows Narrator and WebView2 display scaling remain for final acceptance.
 - Verification. The production build, Linux release Tauri compilation, 4 frontend checks, formatting, 58 Rust tests, and native editing, product lifecycle, accessibility and recovery tests passed. Schema 6 and ZIP format 1 remain compatible. The release measurements and their limits are recorded in the [testing strategy](testing-strategy.md#large-data-performance-and-accessibility). The Phase 12 baseline was `b4aee51444463e962ac9f28c9c7d4c80e3b32055`.
+
+## Phase 14 record
+
+- Extended the Windows x64 NSIS smoke test to compare attachment and verified automatic backup bytes across the Phase 8 upgrade and uninstall/reinstall paths. The workflow tests the current unsigned 0.1.1 installer, uploads it for 14 days, and verifies that the single downloaded executable matches the tested setup file. The first run passed the installer checks and upload, then failed to resolve the artifact by ID. The workflow now looks it up by name through GitHub's Actions API. [Initial run](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52986790518)
+- Windows CI passed the current and upgrade-fixture builds, install, launch, normal close, restart, uninstall/reinstall, user-data retention, and the native Rust suite. The runner could not confirm process-scoped firewall isolation. Restricted-network launch remains unverified. [Windows workflow](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52989201276)
+- Linux passed the production frontend build, four frontend tests, Rust formatting, 58 Rust tests, release Tauri compilation, and native desktop checks for editing, History and tags, Analytics and CSV, goal and habit lifecycle, accessibility, and backup recovery. Fixed a test timing assumption by waiting until Restore is enabled after verification. No application code changed.
+- Re-ran the 50,000-activity release fixture. The timing and scope are recorded in the final report. Native Windows client testing remains open for offline provisioning without WebView2, display scaling, keyboard-only operation, and Narrator. Windows code signing and release approval remain pending. [Release-readiness report](FINAL_RELEASE_READINESS.md)
+- Windows-verified candidate commit. `101a1c96c8621b6e6975d846f3e63d6717711765`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.
