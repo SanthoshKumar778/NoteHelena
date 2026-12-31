@@ -727,3 +727,74 @@ fn malformed_pending_record_is_quarantined_without_switching_profiles() {
     service.stage_restore(&archive.id, true).unwrap();
     service.restore_on_startup().unwrap();
 }
+
+#[test]
+fn cancellation_preserves_changed_stages_and_the_only_recoverable_copy() {
+    for archive_missing in [false, true] {
+        let (root, backups, storage) = fixture();
+        set(&storage, "16");
+        let archive = backups.create_manual(&backups.backups).unwrap();
+        backups.stage_restore(&archive.id, true).unwrap();
+        let pending: serde_json::Value = read_json(&backups.pending_path()).unwrap().unwrap();
+        let staged = root
+            .path()
+            .join("profiles")
+            .join(pending["staged"].as_str().unwrap());
+        if archive_missing {
+            fs::remove_file(&archive.path).unwrap();
+        } else {
+            fs::write(
+                staged.join("staging").join("manual-notes"),
+                b"preserve this file",
+            )
+            .unwrap();
+        }
+        backups.cancel_restore().unwrap();
+        assert_eq!(backups.overview().unwrap().retained_stages, 1);
+        assert!(!backups.restore_requested());
+        backups.restore_on_startup().unwrap();
+        assert!(staged.join(DATABASE).is_file());
+        assert_eq!(value(&storage), "16");
+        if !archive_missing {
+            assert!(archive.path.is_file());
+            assert_eq!(
+                fs::read(staged.join("staging/manual-notes")).unwrap(),
+                b"preserve this file"
+            );
+        }
+    }
+}
+
+#[test]
+fn verification_timestamps_describe_actual_checks_and_match_legacy_receipts() {
+    let (_root, backups, _storage) = fixture();
+    let archive = backups.run_automatic(now()).unwrap().unwrap();
+    let mut data = serde_json::to_value(backups.catalog().unwrap()).unwrap();
+    data[&archive.id]
+        .as_object_mut()
+        .unwrap()
+        .remove("verified_at");
+    write_json(&backups.catalog_path(), &data).unwrap();
+    let legacy = backups.overview().unwrap().items.remove(0);
+    assert_eq!(legacy.verification, Verification::Verified);
+    assert!(legacy.verified_at.is_none());
+
+    let before = Utc::now().timestamp_millis();
+    let checked = backups.verify(&archive.id).unwrap();
+    assert!(checked
+        .verified_at
+        .is_some_and(|date| date >= before && date <= Utc::now().timestamp_millis()));
+    assert_eq!(
+        backups.overview().unwrap().items[0].verified_at,
+        checked.verified_at
+    );
+    File::options()
+        .append(true)
+        .open(&archive.path)
+        .unwrap()
+        .write_all(b"extra bytes")
+        .unwrap();
+    let changed = backups.overview().unwrap().items.remove(0);
+    assert_eq!(changed.verification, Verification::NeedsVerification);
+    assert_eq!(changed.verified_at, checked.verified_at);
+}

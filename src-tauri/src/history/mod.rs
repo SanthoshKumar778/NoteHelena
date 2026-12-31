@@ -19,6 +19,8 @@ use std::{
 pub use tags::{Tag, TagInput};
 
 const PAGE_SIZE: usize = 40;
+// For a broad match, scan in the requested chronological order and stop at one page.
+const BROAD_MATCH_SAMPLE: u32 = 2048;
 static PAGE_TAGS_SQL: LazyLock<String> = LazyLock::new(|| {
     let placeholders = vec!["?"; PAGE_SIZE].join(",");
     format!("SELECT tags.id,tags.name,activity_tags.activity_id FROM activity_tags
@@ -108,7 +110,11 @@ fn order(sort: Sort) -> String {
     }
 }
 
-fn search_sql(filter: &HistoryFilter) -> Result<(String, Vec<Value>), JournalError> {
+fn search_sql(
+    filter: &HistoryFilter,
+    expression: Option<&str>,
+    ordered_scan: bool,
+) -> Result<(String, Vec<Value>), JournalError> {
     for value in [&filter.start, &filter.end].into_iter().flatten() {
         if parse_local_date(value).is_none() {
             return Err(JournalError::Invalid("Enter valid history dates."));
@@ -129,9 +135,11 @@ fn search_sql(filter: &HistoryFilter) -> Result<(String, Vec<Value>), JournalErr
 
     let mut clauses = Vec::new();
     let mut args = Vec::new();
-    if let Some(expression) = search_expression(&filter.search)? {
-        clauses.push("id IN (SELECT d.activity_id FROM activity_fts JOIN activity_search_documents d ON d.id=activity_fts.rowid WHERE activity_fts MATCH ?)".into());
-        args.push(expression.into());
+    if let Some(expression) = expression {
+        // Unary + keeps SQLite from using the id lookup to drive a chronological scan.
+        let id = if ordered_scan { "+id" } else { "id" };
+        clauses.push(format!("{id} IN (SELECT d.activity_id FROM activity_fts JOIN activity_search_documents d ON d.id=activity_fts.rowid WHERE activity_fts MATCH ?)"));
+        args.push(expression.to_owned().into());
     } else if !filter.search.trim().is_empty() {
         clauses.push("0".into());
     }
@@ -194,14 +202,43 @@ fn search_sql(filter: &HistoryFilter) -> Result<(String, Vec<Value>), JournalErr
     } else {
         format!("WHERE {}", clauses.join(" AND "))
     };
+    let index = if ordered_scan {
+        "INDEXED BY calendar_history_order"
+    } else {
+        ""
+    };
     Ok((
         format!(
-            "SELECT {FIELDS} FROM calendar_events {conditions} ORDER BY {} LIMIT {}",
+            "SELECT {FIELDS} FROM calendar_events {index} {conditions} ORDER BY {} LIMIT {}",
             order(filter.sort),
             PAGE_SIZE + 1
         ),
         args,
     ))
+}
+
+fn use_chronological_index(
+    connection: &Connection,
+    filter: &HistoryFilter,
+    expression: Option<&str>,
+) -> rusqlite::Result<bool> {
+    let Some(expression) = expression else {
+        return Ok(false);
+    };
+    if !matches!(filter.sort, Sort::Newest | Sort::Oldest)
+        || filter.start.is_some()
+        || filter.end.is_some()
+        || filter.category.is_some()
+        || filter.completed.is_some()
+        || !filter.tag_ids.is_empty()
+    {
+        return Ok(false);
+    }
+    // This probe ends early and doesn't load activity rows or order the matches.
+    let count = connection.prepare_cached(
+        "SELECT count(*) FROM (SELECT rowid FROM activity_fts WHERE activity_fts MATCH ?1 LIMIT ?2)",
+    )?.query_row(params![expression, BROAD_MATCH_SAMPLE], |row| row.get::<_, u32>(0))?;
+    Ok(count == BROAD_MATCH_SAMPLE)
 }
 
 fn activity_tags(connection: &Connection, id: &str) -> rusqlite::Result<Vec<Tag>> {
@@ -223,8 +260,10 @@ impl Storage {
     }
 
     pub fn search_history(&self, filter: HistoryFilter) -> Result<HistoryPage, JournalError> {
-        let (sql, args) = search_sql(&filter)?;
+        let expression = search_expression(&filter.search)?;
         let snapshot = self.connection.unchecked_transaction()?;
+        let ordered_scan = use_chronological_index(&snapshot, &filter, expression.as_deref())?;
+        let (sql, args) = search_sql(&filter, expression.as_deref(), ordered_scan)?;
         let (mut records, next) = {
             let mut query = snapshot.prepare_cached(&sql)?;
             let mut rows = query.query(params_from_iter(args))?;

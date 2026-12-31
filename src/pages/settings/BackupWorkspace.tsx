@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/controls";
 import { Badge, EmptyState, Panel } from "../../components/surfaces";
 import {
-  cancelRestore, cleanupBackups, createManualBackup, getBackupOverview, getBackupProgress, openStorageFolder,
+  backupProgressLabels as progressText, cancelRestore, cleanupBackups, createManualBackup, getBackupOverview, getBackupProgress, openStorageFolder,
   registerBackup, stageRestore, verifyBackup, type BackupItem, type BackupKind, type BackupProgress,
 } from "../../lib/backups";
 import { useProductivityQuery } from "../../lib/productivity";
@@ -23,15 +23,6 @@ const sections: { kind: BackupKind; title: string }[] = [
   { kind: "manual", title: "Manual" },
   { kind: "safety", title: "Pre-restore safety" },
 ];
-
-const progressText = {
-  snapshot: "Capturing a consistent SQLite snapshot…",
-  writing: "Writing the backup…",
-  verifying: "Verifying backup integrity…",
-  staging: "Validating and staging the restored profile…",
-  safety_backup: "Creating a safety backup…",
-  cleanup: "Checking automatic backups before cleanup…",
-};
 
 type Confirmation = { kind: "restore"; item: BackupItem } | { kind: "cleanup" };
 
@@ -112,7 +103,7 @@ export function BackupWorkspace({ storageReady }: { storageReady: boolean }) {
   return (
     <section aria-labelledby="recovery-heading" className="space-y-4">
       <div className="section-rule">
-        <h2 id="recovery-heading" className="section-title flex items-center gap-2.5">
+        <h2 id="recovery-heading" tabIndex={-1} className="section-title flex items-center gap-2.5">
           <Archive aria-hidden="true" size={21} className="text-accent" /> Backups and recovery
         </h2>
         <Button variant="ghost" aria-label="Refresh storage and backups" onClick={retry}>
@@ -152,6 +143,15 @@ export function BackupWorkspace({ storageReady }: { storageReady: boolean }) {
           </div>
         )}
       </div>
+      {Boolean(available?.retainedStages) && (
+        <div className="soft-inset space-y-2 p-3 text-sm">
+          <p>{available?.retainedStages} staged {available?.retainedStages === 1 ? "copy is" : "copies are"} available for manual recovery.</p>
+          <Button disabled={busy} onClick={() => { void run("Opening profiles…", async () => {
+            await openStorageFolder("recovery_profiles");
+            return undefined;
+          }); }}>Open profiles folder</Button>
+        </div>
+      )}
       {available && (
         <div className="backup-storage-grid">
           <Panel className="min-w-0 p-4 @lg:p-5" aria-labelledby="storage-usage">
@@ -241,18 +241,24 @@ export function BackupWorkspace({ storageReady }: { storageReady: boolean }) {
                 {items.map((item) => (
                   <li key={item.id} className="backup-record">
                     <div className="min-w-0">
-                      <p className="font-semibold"><time dateTime={new Date(item.createdAt).toISOString()}>{date.format(item.createdAt)}</time></p>
+                      <p className="font-semibold">Created <time dateTime={new Date(item.createdAt).toISOString()}>{date.format(item.createdAt)}</time></p>
                       <p className="mt-1 text-xs wrap-anywhere text-muted" title={item.path}>{item.filename}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge>{item.verification === "verified" ? "Verified" : item.verification === "unavailable" ? "Unavailable" : "Needs verification"}</Badge>
+                      <Badge>{item.verification === "verified" ? "Verified (cached)" : item.verification === "unavailable" ? "Unavailable" : "Needs verification"}</Badge>
                       <span className="text-sm tabular-nums text-muted">{size(item.size)}</span>
+                      {item.verifiedAt !== null && <span className="text-xs text-muted">
+                        Last verified <time dateTime={new Date(item.verifiedAt).toISOString()}>{date.format(item.verifiedAt)}</time>
+                      </span>}
+                      {item.verifiedAt === null && item.verification === "verified" &&
+                        <span className="text-xs text-muted">Verification time unavailable</span>}
                     </div>
                     <div className="flex flex-wrap gap-1">
                       <Button variant="ghost" disabled={busy || item.verification === "unavailable"}
                         onClick={() => { void run("Verifying backup…", async () => {
-                          await verifyBackup(item.id);
-                          return "Backup integrity verified.";
+                          const verified = await verifyBackup(item.id);
+                          return verified.verifiedAt === null ? "Backup integrity verified." :
+                            `Backup integrity verified. Checked at ${date.format(verified.verifiedAt)}.`;
                         }); }}>Verify</Button>
                       <Button disabled={busy || Boolean(available.pending) || item.verification === "unavailable" ||
                         (available.catalogRecovery && item.verification !== "verified")}
@@ -267,7 +273,7 @@ export function BackupWorkspace({ storageReady }: { storageReady: boolean }) {
       </>}
       {confirmation?.kind === "restore" && <BackupConfirmation title="Restore this backup?" action="Validate and stage restore"
         onCancel={() => setConfirmation(undefined)} onConfirm={confirm}>
-        <p>Selecting restore will prepare the archive from {date.format(confirmation.item.createdAt)}.</p>
+        <p>Restore will recheck the archive from {date.format(confirmation.item.createdAt)}.</p>
         <p>On restart, NoteHelena will switch to the validated profile. It preserves existing profile files and creates a safety backup if the current database is healthy. Keep this app open until staging finishes.</p>
       </BackupConfirmation>}
       {confirmation?.kind === "cleanup" && <BackupConfirmation title="Clean up old backups?" action="Remove eligible backups"

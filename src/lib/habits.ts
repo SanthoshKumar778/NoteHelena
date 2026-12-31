@@ -22,6 +22,10 @@ export type Habit = HabitInput & {
 };
 export type HabitDay = { date: string; scheduled: boolean; legacyLogDate: boolean; status: HabitStatus | null };
 export const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export function todayHabits(today: string) {
+  return productivityCommand<Pick<Habit, "id" | "name" | "todayStatus">[]>("today_habits", { today });
+}
+
 export function listHabits(today: string) {
   return productivityCommand<Habit[]>("list_habits", { today });
 }

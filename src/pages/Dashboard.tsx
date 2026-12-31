@@ -106,6 +106,7 @@ export function Dashboard({ onAddActivity, onGoalSaved, habitRevision, onHabitCh
                     <a href="#activity" className="ui-text-link">View history <ArrowRight aria-hidden="true" size={14} /></a>
                   </div>
                   <div className="pt-4">
+                    {data.recentActivities.length === 6 && <p className="mb-2 text-xs text-muted">Latest six activities</p>}
                     {data.recentActivities.length ? <ActivityPreviewList entries={data.recentActivities} showDate /> :
                       <EmptyState icon={History} title="No recent activity" />}
                   </div>
@@ -138,6 +139,7 @@ export function Dashboard({ onAddActivity, onGoalSaved, habitRevision, onHabitCh
                     <h2 id="goal-progress" className="section-title">Goal progress</h2>
                     <a href="#goals" className="ui-text-link">View goals <ArrowRight aria-hidden="true" size={14} /></a>
                   </div>
+                  {data.goals.length === 5 && <p className="text-xs text-muted">Five active goals shown</p>}
                   {data.goals.length > 0 ? (
                     <ul className="divide-y divide-rule">
                       {data.goals.map((goal) => <li key={goal.id} className="py-3"><GoalProgress goal={goal} /></li>)}

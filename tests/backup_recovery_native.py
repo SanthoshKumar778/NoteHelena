@@ -87,6 +87,7 @@ close_without_storage()
 
 open_settings()
 see("Could not restore the backup.")
+see("1 staged copy is available for manual recovery.")
 assert pointer.read_text().strip() == original
 assert not pending.exists() and not database.exists()
 assert retained_database.read_bytes() == retained_bytes
@@ -123,4 +124,31 @@ assert (ROOT / f"active-profile.recovery-{restored}").read_bytes() == damaged_po
 assert archive.read_bytes() == original_zip and partial.exists()
 close_window()
 finished_close(3)
+# Hold a real SQLite exclusive lock while the desktop starts a healthy restore.
+# The shell must show progress even though the database cannot open yet.
+open_settings()
+stage()
+close_window()
+finished_close(4)
+current = pointer.read_text().strip()
+with sqlite3.connect(active_database(), isolation_level=None) as lock:
+    lock.execute("PRAGMA journal_mode=DELETE")
+    lock.execute("BEGIN EXCLUSIVE")
+    try:
+        desktop.session = start()
+        see("Keep NoteHelena open while recovery finishes.")
+        assert pointer.read_text().strip() == current
+        close_window()
+        assert js("return !!document.querySelector('main')")
+    finally:
+        lock.execute("ROLLBACK")
+
+see("workspace.")
+click_nav("Settings")
+page("Settings")
+see("Your previous profile and its safety backup are available for recovery.")
+assert pointer.read_text().strip() != current
+assert list(backups.glob("NoteHelena-safety-*.zip"))
+close_window()
+finished_close(5)
 print("Passed native catalog rebuild, missing-database failure and retry, and damaged-pointer recovery.")

@@ -37,3 +37,11 @@ Use a layered, local hero image with directional warm light and a floating date 
 Keep empty, loading and error states close to their relevant action. For confirmations, retain explicit action and cancellation controls. Target WCAG 2.2 AA contrast, make keyboard focus visible on interactive elements, and use text or a distinct shape alongside color to convey state. Verify both themes and navigation modes at the supported minimum window size and on a maximized desktop.
 
 See [architecture](architecture.md) and [testing strategy](testing-strategy.md).
+
+## Desktop keyboard and reporting
+
+Calendar dates have one tab stop. Arrow keys move by day or week, Home and End move within the week, Page Up and Page Down change months, and Shift with either page key changes years. Enter selects the focused date. Calendar, Dashboard, and History use Pending for unfinished activities.
+
+Backup confirmation dialogs focus Cancel, support Escape, and restore focus to their invoking control or the recovery heading. Activity deletion focuses Cancel and returns focus to a stable heading after removal. Restore progress and verification notices use live status text. Chart colors meet the 3:1 contrast target against the supported canvas and chart surface tokens in both themes. Trend tables include goal completion events and summarize charts in text.
+
+The native minimum window is 580×420 logical pixels. Linux viewport and keyboard evidence is recorded in the testing strategy. Windows WebView2 display scaling and Narrator require a separate native check.

@@ -18,6 +18,7 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 10. Data integrity and editing reliability | 100% | Audit H1, H2, and M4 corrected and verified on Linux | Approval before backup recovery and Windows WebView2 acceptance |
 | 11. Backup disaster recovery | 100% | Audit H3 and H4 corrected and verified on Linux | Approval and native Windows recovery acceptance |
 | 12. Product consistency | 100% | Audit M1, M2, and M6 corrected | Approval and Windows desktop acceptance |
+| 13. Performance and accessibility | 100% of available scope | Release profiling, smaller projections, safer restore cleanup, status labels, and Linux accessibility checks | Native Windows accessibility and final production verification |
 
 ## Phase 0 record
 
@@ -144,5 +145,13 @@ Percentages measure completion against each phase's scope and exit check in the 
 - M2. Analytics and CSV distinguish completion events from distinct goals. The current goal preview is labeled separately. Weekly and monthly charts label the displayed range and 18-bucket cap. Tables and exports keep their full series.
 - M6. Goal milestone edits support adding, renaming, removal confirmation, and moving items. Retained milestones preserve IDs and completion timestamps. Goal deletion keeps achievement history in Analytics. Habit revisions apply tomorrow, and schema 6 keeps legacy off-schedule dates correctable.
 - Verification. The production frontend build, 4 frontend checks, Rust formatting, 54 Rust tests, Linux Tauri compilation, and native product and backup regression checks passed. The migration preserves existing goal and habit data and updates supported backup schema versions. The Phase 12 starting commit was `946815406494037d0478f37f4bc17c596275c506`. Windows desktop acceptance remains a separate check.
+
+## Phase 13 record
+
+- M3. Profiled 50,000 activities using the packaged Linux release renderer. Calendar now returns indexed month counts and only the selected day’s details. Dashboard uses small activity previews and one projected query for today’s habits. The History planner uses its chronological index for broad searches and keeps the existing selective path and pagination cursor. Analytics already limits completion reads by timestamp.
+- M5. Normal startup skips restore work when no request is staged. A pending restore runs behind an open shell with progress and storage readiness gating. Settings reports retained staged copies. Cancellation checks that the stage and source archive match before removing the duplicate.
+- L1 and L2. Calendar uses Pending and Dashboard identifies bounded previews. Backup records label cached verification, display the actual last check when known, and distinguish explicit re-verification. Restores still perform a fresh check.
+- L3. Added keyboard date navigation, focus restoration after deletion and backup confirmation, goal event figures in the trend table, and stronger chart contrast. Native Linux keyboard checks and responsive browser checks passed. Windows Narrator and WebView2 display scaling remain for final acceptance.
+- Verification. The production build, Linux release Tauri compilation, 4 frontend checks, formatting, 58 Rust tests, and native editing, product lifecycle, accessibility and recovery tests passed. Schema 6 and ZIP format 1 remain compatible. The release measurements and their limits are recorded in the [testing strategy](testing-strategy.md#large-data-performance-and-accessibility). The Phase 12 baseline was `b4aee51444463e962ac9f28c9c7d4c80e3b32055`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.

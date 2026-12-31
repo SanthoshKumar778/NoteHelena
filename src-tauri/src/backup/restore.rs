@@ -29,6 +29,12 @@ pub(super) struct RestoreNotice {
 }
 
 #[derive(Deserialize, Serialize)]
+struct RestoreSource {
+    id: String,
+    files: Vec<FileRecord>,
+}
+
+#[derive(Deserialize, Serialize)]
 pub(super) struct PendingRestore {
     previous: String,
     #[serde(default)]
@@ -36,6 +42,8 @@ pub(super) struct PendingRestore {
     staged: String,
     version: usize,
     files: Vec<FileRecord>,
+    #[serde(default)]
+    source: Option<RestoreSource>,
     pub(super) notice: RestoreNotice,
 }
 
@@ -159,6 +167,10 @@ impl Backups {
                 staged: staged.to_string(),
                 version,
                 files,
+                source: Some(RestoreSource {
+                    id: manifest.id,
+                    files: manifest.files,
+                }),
                 notice,
             },
         )?;
@@ -179,7 +191,7 @@ impl Backups {
         checked_directory(&directory)?;
         let marker = directory.join(STAGING_MARKER);
         // Older builds did not identify disposable copies. Leave those profiles intact.
-        if !owned_stage(&marker, staged) {
+        if !owned_stage(&marker, staged) || !self.is_disposable_stage(&pending, &directory) {
             return Ok(());
         }
         fs::remove_dir_all(directory)
@@ -187,8 +199,69 @@ impl Backups {
         Ok(())
     }
 
+    fn is_disposable_stage(&self, pending: &PendingRestore, directory: &std::path::Path) -> bool {
+        let proved = (|| -> Result<()> {
+            let source = pending
+                .source
+                .as_ref()
+                .context("No original archive recorded.")?;
+            let receipt = self.receipt(&source.id)?;
+            let archive = verify_archive(&receipt.path, None, &self.progress, Stage::Verifying)?;
+            ensure!(
+                archive.id == source.id && archive.files == source.files,
+                "The original archive changed."
+            );
+            ensure!(
+                fs::read_dir(directory)?.count() == 4,
+                "The staged profile has additional files."
+            );
+            checked_directory(&directory.join("staging"))?;
+            ensure!(
+                fs::read_dir(directory.join("staging"))?.next().is_none(),
+                "The staging folder is not empty."
+            );
+            self.verify_staged_files(pending, directory)
+        })();
+        proved.is_ok()
+    }
+
+    pub fn restore_requested(&self) -> bool {
+        !matches!(fs::symlink_metadata(self.pending_path()), Err(error) if error.kind() == io::ErrorKind::NotFound)
+    }
+
+    pub(super) fn retained_stages(&self, pending: Option<&PendingRestore>) -> usize {
+        let active = self.active_profile().ok();
+        let directory = self.root.join("profiles");
+        if checked_directory(&directory).is_err() {
+            return 0;
+        }
+        let Ok(profiles) = fs::read_dir(directory) else {
+            return 0;
+        };
+        profiles
+            .flatten()
+            .filter(|entry| {
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else {
+                    return false;
+                };
+                let Ok(id) = Uuid::parse_str(name) else {
+                    return false;
+                };
+                super::canonical_uuid(name)
+                    && Some(id) != active
+                    && !pending.is_some_and(|pending| pending.staged == name)
+                    && checked_directory(&entry.path()).is_ok()
+                    && owned_stage(&entry.path().join(STAGING_MARKER), id)
+            })
+            .count()
+    }
+
     // Called before the app opens its working SQLite connection.
     pub fn restore_on_startup(&self) -> Result<()> {
+        if !self.restore_requested() {
+            return Ok(());
+        }
         let _operation = self.operation()?;
         let pending = match self.pending() {
             Ok(Some(pending)) => pending,
@@ -248,6 +321,7 @@ impl Backups {
                     "The restored database could not open. The previous pointer was reinstated.",
                 );
             }
+            self.mark_activated(staged);
             return Ok(false);
         }
         ensure!(
@@ -255,10 +329,68 @@ impl Backups {
             "The original profile changed before restart. The staged restore was skipped."
         );
         let stage = self.profile_path(staged)?;
-        checked_directory(&stage)?;
+        self.verify_staged_files(pending, &stage)?;
+        {
+            let database = Connection::open_with_flags(
+                stage.join(DATABASE),
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            )?;
+            verify_snapshot(&database, pending.version)?;
+        }
+        let safety_backup = match previous {
+            ProfilePointer::Active(id) => self.snapshot_source_available(id)?,
+            _ => false,
+        };
+        if safety_backup {
+            self.reconcile_catalog()?;
+            self.progress.begin(Stage::SafetyBackup, 0);
+            self.create(Kind::Safety, &self.backups, Utc::now())
+                .context("The current profile could not be backed up safely. It remains active.")?;
+        }
+
+        ensure!(
+            self.pointer_state()? == previous,
+            "The active profile changed during restore."
+        );
+        if let ProfilePointer::Damaged(expected) = &previous {
+            ensure!(
+                hash_file(&self.pointer_copy(staged), "active-profile")? == *expected,
+                "The preserved profile pointer is unavailable or changed."
+            );
+        }
+        if let Err(error) = self.switch_profile(staged) {
+            if self
+                .pointer_state()
+                .is_ok_and(|state| state == ProfilePointer::Active(staged))
+            {
+                self.rollback_pointer(&previous, staged)?;
+            }
+            return Err(error).context("Could not activate the staged profile.");
+        }
+        if let Err(error) = self.validate_open(staged) {
+            self.rollback_pointer(&previous, staged)?;
+            return Err(error).context(
+                "The restored database could not open. The previous pointer was reinstated.",
+            );
+        }
+        self.mark_activated(staged);
+        Ok(safety_backup)
+    }
+
+    fn mark_activated(&self, staged: Uuid) {
+        if let Ok(stage) = self.profile_path(staged) {
+            let marker = stage.join(STAGING_MARKER);
+            if owned_stage(&marker, staged) && fs::remove_file(marker).is_ok() {
+                let _ = sync_directory(&stage);
+            }
+        }
+    }
+
+    fn verify_staged_files(&self, pending: &PendingRestore, stage: &std::path::Path) -> Result<()> {
+        checked_directory(stage)?;
         checked_directory(&stage.join("attachments"))?;
         checked_directory(&stage.join("staging"))?;
-        check_database_paths(&stage)?;
+        check_database_paths(stage)?;
         let contents = fs::read_dir(stage.join("attachments"))?.count();
         ensure!(
             contents + 1 == pending.files.len(),
@@ -289,55 +421,7 @@ impl Backups {
             names.contains(DATABASE),
             "The staged database is missing from the restore record."
         );
-        {
-            let database = Connection::open_with_flags(
-                stage.join(DATABASE),
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-            )?;
-            verify_snapshot(&database, pending.version)?;
-        }
-        let safety_backup = match previous {
-            ProfilePointer::Active(id) => self.snapshot_source_available(id)?,
-            _ => false,
-        };
-        if safety_backup {
-            self.reconcile_catalog()?;
-            self.progress.begin(Stage::SafetyBackup, 0);
-            self.create(Kind::Safety, &self.backups, Utc::now())
-                .context("The current profile could not be backed up safely. It remains active.")?;
-        }
-
-        let marker = stage.join(STAGING_MARKER);
-        if owned_stage(&marker, staged) {
-            fs::remove_file(marker)?;
-            sync_directory(&stage)?;
-        }
-        ensure!(
-            self.pointer_state()? == previous,
-            "The active profile changed during restore."
-        );
-        if let ProfilePointer::Damaged(expected) = &previous {
-            ensure!(
-                hash_file(&self.pointer_copy(staged), "active-profile")? == *expected,
-                "The preserved profile pointer is unavailable or changed."
-            );
-        }
-        if let Err(error) = self.switch_profile(staged) {
-            if self
-                .pointer_state()
-                .is_ok_and(|state| state == ProfilePointer::Active(staged))
-            {
-                self.rollback_pointer(&previous, staged)?;
-            }
-            return Err(error).context("Could not activate the staged profile.");
-        }
-        if let Err(error) = self.validate_open(staged) {
-            self.rollback_pointer(&previous, staged)?;
-            return Err(error).context(
-                "The restored database could not open. The previous pointer was reinstated.",
-            );
-        }
-        Ok(safety_backup)
+        Ok(())
     }
 
     pub(super) fn snapshot_source_available(&self, id: Uuid) -> Result<bool> {

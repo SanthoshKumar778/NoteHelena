@@ -10,6 +10,8 @@ export type Period = { start: string; lastDay: string; counts: Counts; days: Day
 export type CategoryCounts = { category: string; counts: Counts };
 export type Milestone = { id: string; label: string; completed: boolean };
 export const goalStatuses = { not_started: "Not Started", in_progress: "In Progress", completed: "Completed", archived: "Archived" } as const;
+export type ActivityPreview = Pick<Activity, "id" | "title" | "date" | "category" | "completed" | "startTime" | "endTime">;
+
 export type GoalStatus = keyof typeof goalStatuses;
 export type Goal = {
   id: string;
@@ -36,8 +38,8 @@ export type DashboardOverview = {
   current: Period;
   previous: Period;
   categories: CategoryCounts[];
-  todayActivities: Activity[];
-  recentActivities: Activity[];
+  todayActivities: ActivityPreview[];
+  recentActivities: ActivityPreview[];
   goals: Goal[];
 };
 

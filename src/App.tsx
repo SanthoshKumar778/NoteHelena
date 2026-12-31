@@ -4,6 +4,7 @@ import { ActivityLeaveProvider, UnsavedActivityDialog, useActivityLeaveControlle
 import { AppShell } from "./layout/AppShell";
 import { currentPage } from "./layout/navigation";
 import { useTheme } from "./lib/preferences";
+import { backupProgressLabels, getBackupProgress, type BackupProgress } from "./lib/backups";
 import { getStorageStatus } from "./lib/storage";
 import { getDashboardOverview, useProductivityQuery, type Grain } from "./lib/productivity";
 import { CalendarPage } from "./pages/calendar/CalendarPage";
@@ -27,6 +28,7 @@ export default function App() {
   const [storage, setStorage] = useState<StorageState>(() =>
     isTauri() ? { state: "loading" } : { state: "browser" },
   );
+  const [startupStage, setStartupStage] = useState<BackupProgress["stage"]>(null);
   const { theme, setTheme } = useTheme();
   const [today, setToday] = useState(todayKey);
   const [journalRevision, setJournalRevision] = useState(0);
@@ -102,11 +104,34 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (storage.state !== "loading") return;
+    let active = true;
+    let timer: number | undefined;
+    async function update() {
+      try {
+        const progress = await getBackupProgress();
+        if (active) setStartupStage(progress.stage);
+      } catch {
+        // Storage status reports startup failures.
+      } finally {
+        if (active) timer = window.setTimeout(() => { void update(); }, 600);
+      }
+    }
+    void update();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [storage.state]);
+
   return (
     <ActivityLeaveProvider value={context}>
       <AppShell page={page} theme={theme} setTheme={setTheme}>
         {request && <UnsavedActivityDialog request={request} />}
         {closeError && <p role="alert" className="inline-alert">{closeError}</p>}
+        {storage.state === "loading" && startupStage && (
+          <p role="status" className="inline-alert mb-4">
+            {backupProgressLabels[startupStage]} Keep NoteHelena open while recovery finishes.
+          </p>
+        )}
         {storage.state === "error" && page.id !== "settings" && (
           <p role="alert" className="inline-alert mb-4">{storage.message}</p>
         )}

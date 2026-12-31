@@ -61,6 +61,10 @@ test("core text and focus tokens meet WCAG contrast on both palettes", () => {
       ["ink", "canvas", 4.5], ["ink", "raised", 4.5], ["muted", "surface", 4.5],
       ["muted", "canvas", 4.5], ["accent", "surface", 4.5], ["on-accent", "accent", 4.5],
       ["chrome-muted", "chrome", 4.5], ["error", "error-wash", 4.5], ["focus", "surface", 3],
+      ["focus", "canvas", 3], ["chrome-focus", "chrome", 3], ["muted", "raised", 4.5],
+      ...Array.from({ length: 7 }, (_, index) => ["surface", "raised", "canvas"].map(
+        (background) => [`chart-${index + 1}`, background, 3],
+      )).flat(),
     ]) {
       const ratio = (Math.max(colors[fg], colors[bg]) + 0.05) / (Math.min(colors[fg], colors[bg]) + 0.05);
       assert.ok(ratio >= required, `${fg} against ${bg}: ${ratio.toFixed(2)}`);

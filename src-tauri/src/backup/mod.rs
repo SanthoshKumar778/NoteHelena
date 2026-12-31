@@ -109,6 +109,8 @@ struct Receipt {
     schema_version: usize,
     path: PathBuf,
     verified: Option<Fingerprint>,
+    #[serde(default)]
+    verified_at: Option<i64>,
     size: u64,
 }
 
@@ -123,6 +125,7 @@ impl Receipt {
             path,
             size: stamp.bytes,
             verified: verified.then_some(stamp),
+            verified_at: verified.then(|| Utc::now().timestamp_millis()),
         })
     }
 }
@@ -146,6 +149,7 @@ pub struct BackupItem {
     path: PathBuf,
     size: u64,
     verification: Verification,
+    verified_at: Option<i64>,
 }
 
 impl From<&Receipt> for BackupItem {
@@ -170,6 +174,7 @@ impl From<&Receipt> for BackupItem {
             path: receipt.path.clone(),
             size: stamp.map_or(receipt.size, |stamp| stamp.bytes),
             verification,
+            verified_at: receipt.verified_at,
         }
     }
 }
@@ -197,6 +202,7 @@ pub struct Overview {
     manual_path: PathBuf,
     can_cleanup: bool,
     catalog_recovery: bool,
+    retained_stages: usize,
     automatic: AutomaticStatus,
     pending: Option<restore::RestoreNotice>,
     last_restore: Option<restore::RestoreOutcome>,
@@ -208,6 +214,7 @@ pub enum Folder {
     Attachments,
     Backups,
     Manual,
+    RecoveryProfiles,
 }
 
 pub struct Backups {
@@ -350,15 +357,7 @@ impl Backups {
             if records.contains_key(&id) {
                 continue;
             }
-            let checked = (|| -> Result<Receipt> {
-                let before = Fingerprint::read(&path)?;
-                let manifest = self.validate_file(&path, Some(&id))?;
-                ensure!(
-                    Fingerprint::read(&path)? == before,
-                    "The archive changed during verification."
-                );
-                Receipt::from_manifest(path, manifest, true)
-            })();
+            let checked = self.validate_file(&path, Some(&id));
             if let Ok(receipt) = checked {
                 records.insert(id, receipt);
             }
@@ -474,8 +473,8 @@ impl Backups {
                 if BackupItem::from(recent).verification == Verification::Verified {
                     return Ok(None);
                 }
-                if let Ok(manifest) = self.validate_file(&recent.path, Some(&recent.id)) {
-                    self.record(Receipt::from_manifest(recent.path.clone(), manifest, true)?)?;
+                if let Ok(receipt) = self.validate_file(&recent.path, Some(&recent.id)) {
+                    self.record(receipt)?;
                     return Ok(None);
                 }
             }
@@ -582,7 +581,8 @@ impl Backups {
         Ok(removed)
     }
 
-    fn validate_file(&self, path: &Path, id: Option<&str>) -> Result<Manifest> {
+    fn validate_file(&self, path: &Path, id: Option<&str>) -> Result<Receipt> {
+        let before = Fingerprint::read(path)?;
         checked_directory(&self.work)?;
         let staging = tempfile::tempdir_in(&self.work)?;
         let manifest =
@@ -592,7 +592,12 @@ impl Backups {
             "This file is not the selected backup."
         );
         prepare_restored_database(&staging.path().join(DATABASE), manifest.schema_version)?;
-        Ok(manifest)
+        let receipt = Receipt::from_manifest(path.to_path_buf(), manifest, true)?;
+        ensure!(
+            receipt.verified.as_ref() == Some(&before),
+            "The archive changed during verification."
+        );
+        Ok(receipt)
     }
 
     pub fn verify(&self, id: &str) -> Result<BackupItem> {
@@ -600,8 +605,8 @@ impl Backups {
         self.reconcile_catalog()?;
         let mut receipt = self.receipt(id)?;
         // A failed re-verification must not remain marked verified.
-        let manifest = match self.validate_file(&receipt.path, Some(id)) {
-            Ok(manifest) => manifest,
+        let verified = match self.validate_file(&receipt.path, Some(id)) {
+            Ok(verified) => verified,
             Err(error) => {
                 receipt.verified = None;
                 if self.catalog_recovery() {
@@ -614,7 +619,7 @@ impl Backups {
                 return Err(error);
             }
         };
-        self.record(Receipt::from_manifest(receipt.path, manifest, true)?)
+        self.record(verified)
     }
 
     pub fn register(&self, path: &Path) -> Result<BackupItem> {
@@ -626,14 +631,14 @@ impl Backups {
             !path.starts_with(self.root.join("profiles")) && !path.starts_with(&self.work),
             "Choose a backup outside the managed profiles and backup working folder."
         );
-        let manifest = self.validate_file(&path, None)?;
-        if let Ok(existing) = self.receipt(&manifest.id) {
+        let receipt = self.validate_file(&path, None)?;
+        if let Ok(existing) = self.receipt(&receipt.id) {
             ensure!(
                 existing.path == path || !existing.path.exists(),
                 "This backup is already in the library."
             );
         }
-        self.record(Receipt::from_manifest(path, manifest, true)?)
+        self.record(receipt)
     }
 
     fn default_manual_folder(&self, receipts: &[Receipt]) -> PathBuf {
@@ -658,6 +663,7 @@ impl Backups {
                 profile.join("attachments")
             }
             Folder::Backups => self.backups.clone(),
+            Folder::RecoveryProfiles => self.root.join("profiles"),
             Folder::Manual => self.default_manual_folder(&self.receipts()?),
         };
         checked_directory(&path)?;
@@ -718,6 +724,8 @@ impl Backups {
             .automatic
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        let pending = self.pending()?;
+        let retained_stages = self.retained_stages(pending.as_ref());
         Ok(Overview {
             database_bytes,
             attachment_bytes,
@@ -737,7 +745,8 @@ impl Backups {
                 attempted_at: automatic.attempted_at,
                 error: automatic.error.clone(),
             },
-            pending: self.pending()?.map(|pending| pending.notice),
+            pending: pending.map(|pending| pending.notice),
+            retained_stages,
             last_restore: read_json(&self.result_path()).ok().flatten(),
             items,
         })

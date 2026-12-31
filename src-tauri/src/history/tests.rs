@@ -315,7 +315,14 @@ fn browses_and_searches_indexed_history_with_large_data_and_stable_keysets() {
         FROM fixtures;
     ").unwrap();
     let explain = |filter: HistoryFilter| {
-        let (sql, args) = search_sql(&filter).unwrap();
+        let (sql, args) = search_sql(
+            &filter,
+            search_expression(filter.search.as_str())
+                .unwrap()
+                .as_deref(),
+            false,
+        )
+        .unwrap();
         let mut query = storage
             .connection
             .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
@@ -333,6 +340,40 @@ fn browses_and_searches_indexed_history_with_large_data_and_stable_keysets() {
     })
     .contains("INDEX calendar_history_order"));
     assert!(explain(filter("foc")).contains("VIRTUAL TABLE INDEX"));
+
+    let expression = search_expression("repeat").unwrap();
+    let filter_broad = filter("repeat");
+    assert!(
+        use_chronological_index(&storage.connection, &filter_broad, expression.as_deref()).unwrap()
+    );
+    assert!(
+        !use_chronological_index(&storage.connection, &filter("foc"), Some("\"foc\"*")).unwrap()
+    );
+    let mut cursor = None;
+    for _ in 0..4 {
+        let request = HistoryFilter {
+            cursor,
+            ..filter("repeat")
+        };
+        let (original_sql, args) = search_sql(&request, expression.as_deref(), false).unwrap();
+        let mut query = storage.connection.prepare(&original_sql).unwrap();
+        let original = query
+            .query_map(params_from_iter(args), |row| row.get::<_, String>(0))
+            .unwrap()
+            .take(PAGE_SIZE)
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        let page = storage.search_history(request).unwrap();
+        assert_eq!(
+            original,
+            page.records
+                .into_iter()
+                .map(|record| record.activity.id)
+                .collect::<Vec<_>>()
+        );
+        assert!(page.next.is_some());
+        cursor = page.next;
+    }
 
     let start = Instant::now();
     for sort in [Sort::Newest, Sort::Oldest, Sort::Title, Sort::Edited] {

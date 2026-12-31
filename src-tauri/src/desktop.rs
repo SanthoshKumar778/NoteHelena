@@ -58,6 +58,10 @@ pub fn on_close_requested(window: &Window, event: &WindowEvent) {
     if window.label() != "main" {
         return;
     }
+    if !*window.state::<crate::StartupReady>().borrow() {
+        api.prevent_close();
+        return;
+    }
     let state = window.state::<JournalClose>();
     let Ok(mut close) = state.0.lock() else {
         return;

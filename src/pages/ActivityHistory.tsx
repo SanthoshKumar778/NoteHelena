@@ -1,5 +1,5 @@
 import { ArrowRight, History, List, ListTree, SearchX } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../components/controls";
 import { Badge, EmptyState, PageIntro } from "../components/surfaces";
 import { historyOptions, type HistoricalActivity, type HistoryFilter } from "../lib/history";
@@ -42,8 +42,21 @@ export function ActivityHistory({ active, revision, onChange }: {
   const filtered = Boolean(filter.search.trim() || filter.start || filter.end || filter.category !== null ||
     filter.completed !== null || filter.tagIds.length);
 
+  const heading = useRef<HTMLHeadingElement>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
+  const deleteTrigger = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (deleteId) cancelDelete.current?.focus();
+    else if (deleteTrigger.current) {
+      (deleteTrigger.current.querySelector<HTMLButtonElement>("[data-delete-activity]") ?? heading.current)?.focus();
+      deleteTrigger.current = null;
+    }
+  }, [deleteId]);
+
   async function remove(id: string) {
     if (await run(() => deleteActivity(id))) {
+      deleteTrigger.current = null;
+      heading.current?.focus();
       setDeleteId(undefined);
       if (openId === id) setOpenId(undefined);
     }
@@ -54,7 +67,7 @@ export function ActivityHistory({ active, revision, onChange }: {
       <PageIntro>Activity <em>history</em></PageIntro>
       <section className="history-spread" aria-labelledby="history-heading">
         <div className="section-rule">
-          <h2 id="history-heading" className="section-title">Journal archive</h2>
+          <h2 id="history-heading" ref={heading} tabIndex={-1} className="section-title">Journal archive</h2>
           <a href="#calendar" className="ui-text-link">Open calendar <ArrowRight aria-hidden="true" size={14} /></a>
         </div>
         {!search.available ? (
@@ -129,7 +142,7 @@ export function ActivityHistory({ active, revision, onChange }: {
                           <div role="group" aria-label="Confirm activity deletion" className="inline-alert flex flex-wrap items-center gap-2">
                             <p className="grow">Delete “{activity.title}”?</p>
                             <Button variant="danger" disabled={busy} onClick={() => { void remove(activity.id); }}>Confirm delete activity</Button>
-                            <Button disabled={busy} onClick={() => setDeleteId(undefined)}>Cancel</Button>
+                            <Button ref={cancelDelete} disabled={busy} onClick={() => setDeleteId(undefined)}>Cancel</Button>
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-1">
@@ -140,7 +153,10 @@ export function ActivityHistory({ active, revision, onChange }: {
                             <Button variant="ghost" disabled={Boolean(editing) || busy || tagMutation.busy}
                               onClick={() => { setDeleteId(undefined); setEditing({ activity, tags }); }}>Edit</Button>
                             <Button variant="ghost" disabled={Boolean(editing) || busy || tagMutation.busy}
-                              onClick={() => setDeleteId(activity.id)}>Delete</Button>
+                              data-delete-activity onClick={(event) => {
+                                deleteTrigger.current = event.currentTarget.closest("li");
+                                setDeleteId(activity.id);
+                              }}>Delete</Button>
                           </div>
                         )}
                         {openId === activity.id && (

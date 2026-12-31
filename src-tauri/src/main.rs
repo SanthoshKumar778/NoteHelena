@@ -7,9 +7,9 @@ use notehelena::{
     backup::{self, BackupItem, Backups, Folder, Overview, ProgressState},
     dashboard::{DashboardOverview, Grain},
     goals::{Goal, GoalInput, GoalUpdate},
-    habits::{Habit, HabitDay, HabitInput, LogStatus},
+    habits::{Habit, HabitDay, HabitInput, LogStatus, TodayHabit},
     history::{HistoryFilter, HistoryOptions, HistoryPage, TagInput},
-    journal::{Activity, ActivityInput, JournalError},
+    journal::{Activity, ActivityInput, CalendarWindow, JournalError},
     productivity_error::ProductivityError,
     reports::{ActivityReport, ReportRequest},
     storage::Storage,
@@ -20,8 +20,10 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Manager, RunEvent};
 use tauri_plugin_dialog::DialogExt;
+
+pub(crate) type StartupReady = tokio::sync::watch::Receiver<bool>;
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
 #[derive(Serialize)]
@@ -55,24 +57,28 @@ impl CommandError {
     }
 }
 
-#[tauri::command]
-fn storage_status(
-    storage: State<'_, Mutex<Option<Storage>>>,
-) -> Result<StorageStatus, CommandError> {
-    let guard = storage
-        .lock()
+async fn wait_for_storage(app: &AppHandle) -> Result<(), CommandError> {
+    let mut ready = app.state::<StartupReady>().inner().clone();
+    ready
+        .wait_for(|ready| *ready)
+        .await
         .map_err(|_| CommandError::storage_unavailable())?;
-    let storage = guard
-        .as_ref()
-        .ok_or_else(CommandError::storage_unavailable)?;
-    let schema_version = storage.schema_version().map_err(|error| {
-        log::error!(
-            "Storage schema version read failed ({:?})",
-            error.sqlite_error_code()
-        );
-        CommandError::storage_unavailable()
-    })?;
-    Ok(StorageStatus { schema_version })
+    Ok(())
+}
+
+#[tauri::command]
+async fn storage_status(app: AppHandle) -> Result<StorageStatus, CommandError> {
+    storage_operation(app, |storage| {
+        let schema_version = storage.schema_version().map_err(|error| {
+            log::error!(
+                "Storage schema version read failed ({:?})",
+                error.sqlite_error_code()
+            );
+            CommandError::storage_unavailable()
+        })?;
+        Ok::<_, CommandError>(StorageStatus { schema_version })
+    })
+    .await
 }
 
 impl From<JournalError> for CommandError {
@@ -112,6 +118,7 @@ async fn storage_operation<T: Send + 'static, E: Into<CommandError>>(
     app: AppHandle,
     operation: impl FnOnce(&mut Storage) -> Result<T, E> + Send + 'static,
 ) -> Result<T, CommandError> {
+    wait_for_storage(&app).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Mutex<Option<Storage>>>();
         let mut guard = state
@@ -136,6 +143,19 @@ async fn list_activities(
     end: String,
 ) -> Result<Vec<Activity>, CommandError> {
     storage_operation(app, move |storage| storage.list_activities(&start, &end)).await
+}
+
+#[tauri::command]
+async fn calendar_window(
+    app: AppHandle,
+    start: String,
+    end: String,
+    day: String,
+) -> Result<CalendarWindow, CommandError> {
+    storage_operation(app, move |storage| {
+        storage.calendar_window(&start, &end, &day)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -264,6 +284,11 @@ async fn list_habits(app: AppHandle, today: String) -> Result<Vec<Habit>, Comman
 }
 
 #[tauri::command]
+async fn today_habits(app: AppHandle, today: String) -> Result<Vec<TodayHabit>, CommandError> {
+    storage_operation(app, move |storage| storage.today_habits(&today)).await
+}
+
+#[tauri::command]
 async fn save_habit(
     app: AppHandle,
     input: HabitInput,
@@ -380,6 +405,9 @@ async fn backup_operation<T: Send + 'static>(
     app: AppHandle,
     operation: impl FnOnce(&Backups, &AppHandle) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, BackupError> {
+    wait_for_storage(&app)
+        .await
+        .map_err(|error| anyhow::anyhow!(error.message))?;
     let service = backup_service(&app)?;
     tauri::async_runtime::spawn_blocking(move || operation(&service, &app).map_err(Into::into))
         .await
@@ -501,6 +529,31 @@ fn schedule_backups(service: Arc<Backups>) -> tauri::async_runtime::JoinHandle<(
     })
 }
 
+fn initialize_storage(app: &AppHandle, root: Option<&Path>, service: Option<Arc<Backups>>) {
+    let startup = std::time::Instant::now();
+    let storage = root.and_then(|root| match Storage::open(root) {
+        Ok(storage) => {
+            log::info!("Local storage initialized");
+            Some(storage)
+        }
+        Err(_) => {
+            log::error!("Local storage could not initialize. Check the local app data folder.");
+            None
+        }
+    });
+    let scheduler = service.filter(|_| storage.is_some()).map(schedule_backups);
+    *app.state::<Mutex<Option<Storage>>>()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = storage;
+    *app.state::<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = scheduler;
+    log::info!(
+        "Storage services initialized in {} ms",
+        startup.elapsed().as_millis()
+    );
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -522,45 +575,46 @@ fn main() {
         .manage(JournalClose::default())
         .on_window_event(desktop::on_close_requested)
         .setup(|app| {
-            let startup = std::time::Instant::now();
-            let root = desktop::data_root(app);
-            let service = root
-                .as_ref()
-                .ok()
-                .and_then(|root| match Backups::new(root) {
-                    Ok(service) => Some(Arc::new(service)),
-                    Err(error) => {
-                        log::error!("Backup storage startup failed ({})", backup::diagnostic_class(&error));
-                        None
-                    }
-                });
-            if let Some(service) = &service {
-                if let Err(error) = service.restore_on_startup() {
-                    log::error!("Startup restore failed ({})", backup::diagnostic_class(&error));
-                }
-            }
-            let storage = root
-                .map_err(|error| Box::new(error) as Box<dyn std::error::Error + Send + Sync>)
-                .and_then(|root| Storage::open(&root));
-            app.manage(Mutex::new(match storage {
-                Ok(storage) => {
-                    log::info!("Local storage initialized");
-                    Some(storage)
-                }
-                Err(_) => {
-                    log::error!("Local storage could not initialize. Check the app data location and folder permissions.");
+            let root = desktop::data_root(app).ok();
+            let service = root.as_ref().and_then(|root| match Backups::new(root) {
+                Ok(service) => Some(Arc::new(service)),
+                Err(error) => {
+                    log::error!(
+                        "Backup storage startup failed ({})",
+                        backup::diagnostic_class(&error)
+                    );
                     None
                 }
-            }));
-            let storage_ready = app
-                .state::<Mutex<Option<Storage>>>()
-                .lock()
-                .is_ok_and(|storage| storage.is_some());
+            });
+            let recovering = service
+                .as_ref()
+                .is_some_and(|service| service.restore_requested());
+            let (ready, receiver) = tokio::sync::watch::channel(!recovering);
+            app.manage(receiver);
+            app.manage(Mutex::new(None::<Storage>));
+            app.manage(Mutex::new(None::<tauri::async_runtime::JoinHandle<()>>));
             app.manage(service.clone());
-            let scheduler = service.filter(|_| storage_ready).map(schedule_backups);
-            app.manage(Mutex::new(scheduler));
-            log::info!("Storage services initialized in {} ms", startup.elapsed().as_millis());
-            desktop::open_window(app)?;
+            if let Some(service) = service.filter(|_| recovering) {
+                desktop::open_window(app)?;
+                let app = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = service.restore_on_startup() {
+                        log::error!(
+                            "Startup restore failed ({})",
+                            backup::diagnostic_class(&error)
+                        );
+                    }
+                    initialize_storage(&app, root.as_deref(), Some(service));
+                    let _ = ready.send(true);
+                });
+            } else {
+                initialize_storage(
+                    app.handle(),
+                    root.as_deref(),
+                    app.state::<Option<Arc<Backups>>>().inner().clone(),
+                );
+                desktop::open_window(app)?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -569,6 +623,7 @@ fn main() {
             finish_journal_close,
             set_page_title,
             list_activities,
+            calendar_window,
             save_activity,
             delete_activity,
             get_dashboard_overview,
@@ -581,6 +636,7 @@ fn main() {
             delete_goal,
             goal_achievements,
             list_habits,
+            today_habits,
             save_habit,
             pause_habit,
             delete_habit,
@@ -606,7 +662,11 @@ fn main() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 let scheduler = app.state::<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>();
-                if let Some(task) = scheduler.lock().unwrap_or_else(|error| error.into_inner()).take() {
+                if let Some(task) = scheduler
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .take()
+                {
                     task.abort();
                 }
                 let state = app.state::<Mutex<Option<Storage>>>();
@@ -614,7 +674,10 @@ fn main() {
                 if let Some(storage) = storage.take() {
                     match storage.close() {
                         Ok(()) => log::info!("Local storage closed"),
-                        Err(error) => log::error!("Local storage close failed ({:?})", error.sqlite_error_code()),
+                        Err(error) => log::error!(
+                            "Local storage close failed ({:?})",
+                            error.sqlite_error_code()
+                        ),
                     }
                 }
             }

@@ -1,6 +1,6 @@
 use crate::{
     goals::{load_goals, Goal},
-    journal::{read_activity, Activity, FIELDS},
+    journal::time_label,
     local_date::parse_local_date,
     productivity_error::ProductivityError,
     storage::Storage,
@@ -99,9 +99,36 @@ pub struct DashboardOverview {
     pub current: Period,
     pub previous: Period,
     pub categories: Vec<CategoryCounts>,
-    pub today_activities: Vec<Activity>,
-    pub recent_activities: Vec<Activity>,
+    pub today_activities: Vec<ActivityPreview>,
+    pub recent_activities: Vec<ActivityPreview>,
     pub goals: Vec<Goal>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityPreview {
+    id: String,
+    pub(crate) title: String,
+    date: String,
+    category: String,
+    completed: bool,
+    start_time: String,
+    end_time: String,
+}
+
+const PREVIEW_FIELDS: &str = "id,title,activity_date,category,completed,start_at,end_at,time_zone";
+
+fn read_preview(row: &rusqlite::Row<'_>) -> rusqlite::Result<ActivityPreview> {
+    let zone: Option<String> = row.get(7)?;
+    Ok(ActivityPreview {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        date: row.get(2)?,
+        category: row.get(3)?,
+        completed: row.get(4)?,
+        start_time: time_label(row, 5, zone.as_deref())?,
+        end_time: time_label(row, 6, zone.as_deref())?,
+    })
 }
 
 const COUNTS: &str = "COUNT(*) FILTER (WHERE completed = 1), COUNT(*) FILTER (WHERE completed = 0)";
@@ -229,17 +256,17 @@ impl Storage {
         )?;
         let today_activities = connection
             .prepare_cached(&format!(
-                "SELECT {FIELDS} FROM calendar_events WHERE activity_date = ?1
+                "SELECT {PREVIEW_FIELDS} FROM calendar_events WHERE activity_date = ?1
              ORDER BY start_at, created_at, id LIMIT 6",
             ))?
-            .query_map([today], read_activity)?
+            .query_map([today], read_preview)?
             .collect::<rusqlite::Result<_>>()?;
         let recent_activities = connection
             .prepare_cached(&format!(
-                "SELECT {FIELDS} FROM calendar_events WHERE activity_date <= ?1
+                "SELECT {PREVIEW_FIELDS} FROM calendar_events WHERE activity_date <= ?1
              ORDER BY activity_date DESC, start_at DESC, created_at DESC, id DESC LIMIT 6",
             ))?
-            .query_map([today], read_activity)?
+            .query_map([today], read_preview)?
             .collect::<rusqlite::Result<_>>()?;
 
         let result = DashboardOverview {

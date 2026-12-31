@@ -52,30 +52,35 @@ impl From<rusqlite::Error> for JournalError {
 pub(crate) const FIELDS: &str =
     "id, title, description, activity_date, category, start_at, end_at, time_zone, completed, created_at, updated_at";
 
+pub(crate) fn time_label(
+    row: &Row<'_>,
+    column: usize,
+    zone: Option<&str>,
+) -> rusqlite::Result<String> {
+    let Some(ms) = row.get::<_, Option<i64>>(column)? else {
+        return Ok(String::new());
+    };
+    let instant = DateTime::from_timestamp_millis(ms);
+    let time_zone = zone.and_then(|value| value.parse::<Tz>().ok());
+    match (instant, time_zone) {
+        (Some(instant), Some(time_zone)) => Ok(instant
+            .with_timezone(&time_zone)
+            .format("%H:%M")
+            .to_string()),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
 pub(crate) fn read_activity(row: &Row<'_>) -> rusqlite::Result<Activity> {
     let zone: Option<String> = row.get(7)?;
-    let time_label = |column| -> rusqlite::Result<String> {
-        let Some(ms) = row.get::<_, Option<i64>>(column)? else {
-            return Ok(String::new());
-        };
-        let instant = DateTime::from_timestamp_millis(ms);
-        let time_zone = zone.as_deref().and_then(|value| value.parse::<Tz>().ok());
-        match (instant, time_zone) {
-            (Some(instant), Some(time_zone)) => Ok(instant
-                .with_timezone(&time_zone)
-                .format("%H:%M")
-                .to_string()),
-            _ => Err(rusqlite::Error::InvalidQuery),
-        }
-    };
     Ok(Activity {
         id: row.get(0)?,
         title: row.get(1)?,
         description: row.get(2)?,
         date: row.get(3)?,
         category: row.get(4)?,
-        start_time: time_label(5)?,
-        end_time: time_label(6)?,
+        start_time: time_label(row, 5, zone.as_deref())?,
+        end_time: time_label(row, 6, zone.as_deref())?,
         time_zone: zone,
         completed: row.get(8)?,
         created_at: row.get(9)?,
@@ -140,6 +145,12 @@ fn schedule(input: &ActivityInput, day: NaiveDate) -> Result<Schedule, JournalEr
     })
 }
 
+#[derive(Serialize)]
+pub struct CalendarWindow {
+    pub counts: Vec<(String, u64)>,
+    pub activities: Vec<Activity>,
+}
+
 impl Storage {
     pub fn list_activities(&self, start: &str, end: &str) -> Result<Vec<Activity>, JournalError> {
         let days = (date(end)? - date(start)?).num_days();
@@ -155,6 +166,41 @@ impl Storage {
         ))?;
         let rows = query.query_map(params![start, end], read_activity)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn calendar_window(
+        &self,
+        start: &str,
+        end: &str,
+        day: &str,
+    ) -> Result<CalendarWindow, JournalError> {
+        let days = (date(end)? - date(start)?).num_days();
+        date(day)?;
+        if !(1..=62).contains(&days) || day < start || day >= end {
+            return Err(JournalError::Invalid(
+                "Choose a day within a calendar range of 1 to 62 days.",
+            ));
+        }
+        let snapshot = self.connection.unchecked_transaction()?;
+        let counts = {
+            let mut query = snapshot.prepare_cached(
+                "SELECT activity_date, count(*) FROM calendar_events
+                 WHERE activity_date >= ?1 AND activity_date < ?2 GROUP BY activity_date",
+            )?;
+            let rows =
+                query.query_map(params![start, end], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let activities = {
+            let mut query = snapshot.prepare_cached(&format!(
+                "SELECT {FIELDS} FROM calendar_events WHERE activity_date=?1
+                 ORDER BY start_at, created_at, id",
+            ))?;
+            let rows = query.query_map([day], read_activity)?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        snapshot.commit()?;
+        Ok(CalendarWindow { counts, activities })
     }
 
     pub fn save_activity(
@@ -469,6 +515,37 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn calendar_summaries_cover_the_range_but_only_hydrate_the_selected_day() {
+        let root = tempfile::tempdir().unwrap();
+        let mut storage = Storage::open(root.path()).unwrap();
+        for day in ["2024-02-20", "2024-02-29", "2024-02-29", "2024-03-01"] {
+            let mut input = activity(day, "Saved");
+            input.description = "details".into();
+            storage.save_activity(input, None).unwrap();
+        }
+        let window = storage
+            .calendar_window("2024-02-01", "2024-03-01", "2024-02-29")
+            .unwrap();
+        assert_eq!(
+            window.counts,
+            [("2024-02-20".into(), 1), ("2024-02-29".into(), 2)]
+        );
+        assert_eq!(window.activities.len(), 2);
+        assert!(window
+            .activities
+            .iter()
+            .all(|entry| entry.date == "2024-02-29" && entry.description == "details"));
+        let empty = storage
+            .calendar_window("2024-02-01", "2024-03-01", "2024-02-01")
+            .unwrap();
+        assert_eq!(window.counts, empty.counts);
+        assert!(empty.activities.is_empty());
+        assert!(storage
+            .calendar_window("2024-02-01", "2024-03-01", "2024-03-01")
+            .is_err());
     }
 
     #[test]

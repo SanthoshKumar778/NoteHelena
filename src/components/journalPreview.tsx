@@ -1,11 +1,10 @@
-import type { Activity } from "../lib/journal";
-import { recorded, type Counts } from "../lib/productivity";
+import { recorded, type ActivityPreview, type Counts } from "../lib/productivity";
 import { formatDate } from "../pages/calendar/dates";
 import { Badge } from "./surfaces";
 
 export function ActivityPreviewList({
   entries, showDate = false,
-}: { entries: readonly Activity[]; showDate?: boolean }) {
+}: { entries: readonly ActivityPreview[]; showDate?: boolean }) {
   return (
     <ol className="ml-1 border-l border-strong-rule">
       {entries.map((entry) => (

@@ -35,4 +35,4 @@ zip = { version = "9.10", default-features = false }
 fs2 = "0.4"
 dunce = "1"
 tauri-plugin-dialog = { version = "2", optional = true }
-tokio = { version = "1", features = ["time"], optional = true }
+tokio = { version = "1", features = ["time", "sync"], optional = true }

@@ -39,8 +39,8 @@ export async function journalCommand<T>(command: string, args: Record<string, un
   }
 }
 
-export function listActivities(start: string, end: string) {
-  return journalCommand<Activity[]>("list_activities", { start, end });
+export function getCalendarWindow(start: string, end: string, day: string) {
+  return journalCommand<{ counts: [string, number][]; activities: Activity[] }>("calendar_window", { start, end, day });
 }
 
 export function saveActivity(input: ActivityInput, expectedUpdatedAt: number | null) {

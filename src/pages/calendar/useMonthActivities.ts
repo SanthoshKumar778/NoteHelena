@@ -1,60 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { listActivities, type Activity } from "../../lib/journal";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { dayOrder, getCalendarWindow, type Activity } from "../../lib/journal";
 
-type MonthResult =
-  | { start: string; state: "loading" }
-  | { start: string; state: "error"; message: string }
-  | { start: string; state: "ready"; end: string; activities: Activity[] };
+type CalendarResult =
+  | { state: "loading" }
+  | { state: "error"; day: string; message: string }
+  | { state: "ready"; day: string; start: string; counts: [string, number][]; activities: Activity[] };
 
-export function useMonthActivities(start: string, end: string, available: boolean, historyRevision: number) {
-  const [result, setResult] = useState<MonthResult>({ start, state: "loading" });
+export function useMonthActivities(start: string, end: string, day: string, active: boolean, historyRevision: number) {
+  const [result, setResult] = useState<CalendarResult>({ state: "loading" });
   const [revision, setRevision] = useState(0);
-  const pendingChanges = useRef<Map<string, Activity | null> | null>(null);
+  const retry = useCallback(() => setRevision((current) => current + 1), []);
+  const counts = useMemo(() => new Map(
+    result.state === "ready" && result.start === start ? result.counts : [],
+  ), [result, start]);
 
   useEffect(() => {
-    if (!available) return;
-
-    let watching = true;
-    const changes = new Map<string, Activity | null>();
-    pendingChanges.current = changes;
-    setResult({ start, state: "loading" });
-
-    listActivities(start, end).then(
-      (activities) => {
-        if (!watching) return;
-        const merged = new Map(activities.map((activity) => [activity.id, activity]));
-        for (const [id, activity] of changes) {
-          if (activity && activity.date >= start && activity.date < end) merged.set(id, activity);
-          else merged.delete(id);
-        }
-        setResult({ start, end, state: "ready", activities: [...merged.values()] });
+    if (!active) return;
+    let current = true;
+    getCalendarWindow(start, end, day).then(
+      (window) => {
+        if (current) setResult({ state: "ready", day, start, counts: window.counts, activities: window.activities.sort(dayOrder) });
       },
       (error: Error) => {
-        if (watching) setResult({ start, state: "error", message: error.message });
+        if (current) setResult({ state: "error", day, message: error.message });
       },
-    ).finally(() => {
-      if (pendingChanges.current === changes) pendingChanges.current = null;
-    });
-
-    return () => {
-      watching = false;
-      if (pendingChanges.current === changes) pendingChanges.current = null;
-    };
-  }, [available, start, end, revision, historyRevision]);
-
-  const patch = useCallback((id: string, activity: Activity | null) => {
-    pendingChanges.current?.set(id, activity);
-    setResult((current) => {
-      if (current.state !== "ready") return current;
-      const activities = current.activities.filter((entry) => entry.id !== id);
-      if (activity && activity.date >= current.start && activity.date < current.end) activities.push(activity);
-      return { ...current, activities };
-    });
-  }, []);
+    );
+    return () => { current = false; };
+  }, [active, start, end, day, revision, historyRevision]);
 
   return {
-    result: result.start === start ? result : { start, state: "loading" as const },
-    patch,
-    retry: () => setRevision((i) => i + 1),
+    result: result.state !== "loading" && result.day === day ? result : { state: "loading" as const },
+    counts,
+    retry,
   };
 }

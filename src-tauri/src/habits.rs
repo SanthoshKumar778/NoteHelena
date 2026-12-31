@@ -76,6 +76,22 @@ pub struct Habit {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TodayHabit {
+    id: String,
+    name: String,
+    today_status: Option<LogStatus>,
+}
+
+fn read_status(status: &str) -> rusqlite::Result<LogStatus> {
+    match status {
+        "completed" => Ok(LogStatus::Completed),
+        "missed" => Ok(LogStatus::Missed),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HabitDay {
     date: String,
     scheduled: bool,
@@ -128,11 +144,7 @@ fn logs(
     let rows = query.query_map(params![id, from.to_string(), through.to_string()], |row| {
         Ok((
             stored_date(row.get(0)?)?,
-            match row.get::<_, String>(1)?.as_str() {
-                "completed" => LogStatus::Completed,
-                "missed" => LogStatus::Missed,
-                _ => return Err(rusqlite::Error::InvalidQuery),
-            },
+            read_status(&row.get::<_, String>(1)?)?,
         ))
     })?;
     rows.collect()
@@ -303,6 +315,32 @@ impl Storage {
             });
         }
         Ok(habits)
+    }
+
+    pub fn today_habits(&self, today: &str) -> Result<Vec<TodayHabit>, ProductivityError> {
+        let weekday_mask = 1 << date(today)?.weekday().num_days_from_sunday();
+        let mut query = self.connection.prepare_cached(
+            "SELECT h.id,h.name,log.status FROM habits h
+             LEFT JOIN habit_completions log ON log.habit_id=h.id AND log.local_date=?1
+             LEFT JOIN habit_schedule_revisions rev ON rev.habit_id=h.id AND rev.effective_date=(
+                SELECT effective_date FROM habit_schedule_revisions
+                WHERE habit_id=h.id AND effective_date<=?1 ORDER BY effective_date DESC LIMIT 1
+             )
+             WHERE log.status IS NOT NULL OR (rev.paused=0 AND rev.day_mask & ?2 <> 0)
+             ORDER BY h.name COLLATE NOCASE,h.id",
+        )?;
+        let rows = query.query_map(params![today, weekday_mask], |row| {
+            Ok(TodayHabit {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                today_status: row
+                    .get::<_, Option<String>>(2)?
+                    .as_deref()
+                    .map(read_status)
+                    .transpose()?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn save_habit(
@@ -541,6 +579,46 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn dashboard_projection_matches_due_habits_and_only_returns_today_status() {
+        let root = tempfile::tempdir().unwrap();
+        let mut storage = Storage::open(root.path()).unwrap();
+        let daily = Uuid::new_v4().to_string();
+        let weekly = Uuid::new_v4().to_string();
+        let today = "2024-01-02";
+        storage
+            .save_habit(input(&daily, Frequency::Daily, vec![]), today, true)
+            .unwrap();
+        storage
+            .save_habit(input(&weekly, Frequency::Weekly, vec![1]), today, true)
+            .unwrap();
+        storage
+            .set_habit_log(&daily, "2024-01-01", today, Some(LogStatus::Missed))
+            .unwrap();
+        assert_eq!(storage.today_habits(today).unwrap().len(), 1);
+        assert_eq!(storage.today_habits(today).unwrap()[0].today_status, None);
+        storage
+            .set_habit_log(&daily, today, today, Some(LogStatus::Completed))
+            .unwrap();
+        storage.pause_habit(&daily, today, true).unwrap();
+        for day in [today, "2024-01-03", "2024-01-08"] {
+            let full = storage
+                .list_habits(day)
+                .unwrap()
+                .into_iter()
+                .filter(|habit| habit.due_today)
+                .map(|habit| (habit.id, habit.name, habit.today_status))
+                .collect::<Vec<_>>();
+            let compact = storage
+                .today_habits(day)
+                .unwrap()
+                .into_iter()
+                .map(|habit| (habit.id, habit.name, habit.today_status))
+                .collect::<Vec<_>>();
+            assert_eq!(compact, full);
+        }
     }
 
     #[test]

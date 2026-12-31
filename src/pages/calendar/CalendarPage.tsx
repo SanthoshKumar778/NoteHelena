@@ -1,10 +1,10 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useActivityGuard, useActivityLeave } from "../../lib/activityLeave";
 import { BookOpen, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/controls";
 import { Badge, EmptyState, PageIntro, Panel } from "../../components/surfaces";
-import { dayOrder, deleteActivity, type Activity } from "../../lib/journal";
+import { deleteActivity, type Activity } from "../../lib/journal";
 import { ActivityEditor } from "./ActivityEditor";
 import { calendarMonth, formatDate, todayKey } from "./dates";
 import { MonthView } from "./MonthView";
@@ -18,14 +18,25 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
   const [queuedDate, setQueuedDate] = useState<string>();
   const handledAddRequest = useRef(0);
   const [deleteId, setDeleteId] = useState<string>();
+  const journalHeading = useRef<HTMLHeadingElement>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
+  const deleteRow = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (deleteId) cancelDelete.current?.focus();
+    else if (deleteRow.current) {
+      (deleteRow.current.querySelector<HTMLButtonElement>("[data-delete-activity]") ?? journalHeading.current)?.focus();
+      deleteRow.current = null;
+    }
+  }, [deleteId]);
+
   const [operationError, setOperationError] = useState<string>();
   const month = calendarMonth(selected);
   const available = isTauri();
-  const { result, patch, retry } = useMonthActivities(month.start, month.end, available, historyRevision);
-  const onCommit = useCallback((activity: Activity) => {
-    patch(activity.id, activity);
+  const { result, counts, retry } = useMonthActivities(month.start, month.end, selected, active && available, historyRevision);
+  const onCommit = useCallback(() => {
+    retry();
     onChange();
-  }, [onChange, patch]);
+  }, [onChange, retry]);
   const journal = useActivityDraft(onCommit);
   const { draft, dirty, saving, flush, begin, discard, discardAfterWrite, isDirty } = journal;
   const { confirm, prompting } = useActivityLeave();
@@ -37,18 +48,7 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
     if (!dirty && !saving && draft && draft.revision !== null) discard();
   }, [historyRevision, dirty, saving, draft, discard]);
 
-  const { entries, counts } = useMemo(() => {
-    const counts = new Map<string, number>();
-    const entries: Activity[] = [];
-    if (result.state === "ready") {
-      for (const activity of result.activities) {
-        counts.set(activity.date, (counts.get(activity.date) ?? 0) + 1);
-        if (activity.date === selected) entries.push(activity);
-      }
-    }
-    entries.sort(dayOrder);
-    return { entries, counts };
-  }, [result, selected]);
+  const entries = result.state === "ready" ? result.activities : [];
 
   async function afterSave(action: () => void | Promise<void>, leaving = false) {
     if (transition.current) return;
@@ -97,7 +97,9 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
   function remove(id: string) {
     void afterSave(async () => {
       await deleteActivity(id);
-      patch(id, null);
+      deleteRow.current = null;
+      journalHeading.current?.focus();
+      retry();
       onChange();
       if (draft?.fields.input.id === id) journal.discard();
       setDeleteId(undefined);
@@ -119,7 +121,7 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
             <div className="section-rule items-start">
               <div>
                 <p className="text-xs font-semibold tracking-wide text-muted">Daily journal</p>
-                <h2 id="journal-date" className="section-title mt-2">{formatDate(selected)}</h2>
+                <h2 id="journal-date" ref={journalHeading} tabIndex={-1} className="section-title mt-2">{formatDate(selected)}</h2>
               </div>
               <Button variant="primary" disabled={!available || result.state !== "ready" || working} onClick={() => setQueuedDate(selected)}>
                 <Plus aria-hidden="true" size={16} /> Add activity
@@ -152,7 +154,7 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
                   <li key={activity.id} className="journal-entry record-marker space-y-2 pb-5 pl-4 last:pb-0" data-completed={activity.completed}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <h3 className="min-w-0 font-display text-[1.65rem] leading-tight">{activity.title}</h3>
-                      <Badge>{activity.completed ? "Completed" : "Open"}</Badge>
+                      <Badge>{activity.completed ? "Completed" : "Pending"}</Badge>
                     </div>
                     <p className="text-sm text-muted">
                       {activity.startTime ? `${activity.startTime}–${activity.endTime}` : "All day"}
@@ -163,12 +165,15 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
                       <div role="group" aria-label="Confirm activity deletion" className="inline-alert flex flex-wrap items-center gap-2">
                         <p className="min-w-0 grow">Delete this activity?</p>
                         <Button variant="danger" disabled={working} onClick={() => remove(activity.id)}>Confirm delete</Button>
-                        <Button disabled={working} variant="ghost" onClick={() => setDeleteId(undefined)}>Cancel</Button>
+                        <Button ref={cancelDelete} disabled={working} variant="ghost" onClick={() => setDeleteId(undefined)}>Cancel</Button>
                       </div>
                     ) : (
                       <div className="flex gap-2">
                         <Button disabled={working} variant="secondary" onClick={() => edit(activity)}>Edit</Button>
-                        <Button disabled={working} variant="ghost" onClick={() => setDeleteId(activity.id)}>Delete</Button>
+                        <Button disabled={working} variant="ghost" data-delete-activity onClick={(event) => {
+                          deleteRow.current = event.currentTarget.closest("li");
+                          setDeleteId(activity.id);
+                        }}>Delete</Button>
                       </div>
                     )}
                   </li>

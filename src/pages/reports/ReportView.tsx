@@ -55,7 +55,7 @@ function ReportExport({ request }: { request: ReportRequest }) {
   );
 }
 
-function CountsTable({ title, buckets }: { title: string; buckets: ReportBucket[] }) {
+function CountsTable({ title, buckets, goalEvents = false }: { title: string; buckets: ReportBucket[]; goalEvents?: boolean }) {
   return (
     <details className="chart-details border-t border-rule py-3 text-sm">
       <summary className="cursor-pointer font-medium text-accent">{title}</summary>
@@ -66,6 +66,7 @@ function CountsTable({ title, buckets }: { title: string; buckets: ReportBucket[
             <thead><tr className="border-b border-rule">
               <th scope="col" className="p-2">Dates</th><th scope="col" className="p-2">Total</th>
               <th scope="col" className="p-2">Completed</th><th scope="col" className="p-2">Pending</th>
+              {goalEvents && <th scope="col" className="p-2">Goal completion events</th>}
             </tr></thead>
             <tbody className="divide-y divide-rule">
               {buckets.map((row) => (
@@ -74,6 +75,7 @@ function CountsTable({ title, buckets }: { title: string; buckets: ReportBucket[
                   <td className="p-2">{recorded(row.counts)}</td>
                   <td className="p-2">{row.counts.completed}</td>
                   <td className="p-2">{row.counts.pending}</td>
+                  {goalEvents && <td className="p-2">{row.goalCompletionEvents}</td>}
                 </tr>
               ))}
             </tbody>
@@ -178,7 +180,7 @@ export function ReportView({ report, request }: { report: ActivityReport; reques
               </p>
             )}
             <ActivityTrend buckets={chartBuckets} summarized={grouping !== "trend"} />
-            <CountsTable title="Trend counts" buckets={report.trend} />
+            <CountsTable title="Trend counts" buckets={report.trend} goalEvents />
             <CountsTable title="Weekly activity summary" buckets={report.weekly} />
             <CountsTable title="Monthly activity summary" buckets={report.monthly} />
           </Panel>

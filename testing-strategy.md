@@ -51,3 +51,35 @@ dbus-run-session -- bash tests/native-desktop.sh backup_recovery_native.py
 ```
 
 The frontend suite checks the documented table list against SQLite after the numbered migrations. The Rust tests cover a schema 5 upgrade, reporting presets and custom boundaries, repeated goal completions and CSV counts, milestone edits with stale revision and removal checks, and schedule changes around midnight. The desktop tests check committed milestone rows, Analytics after goal deletion, the chart-only bucket cap, dashboard habit completion, historical correction, and schema 6 archive recovery.
+
+## Large-data performance and accessibility
+
+Use the same Linux runtime, date, and release features for both binaries. The native fixture creates 50,000 activities across 900 days, 24 habits with 17,280 logs, 32 goals, and 7,200 achievement events in real SQLite. It runs native startup and release IPC measurements for Dashboard, Calendar, History pages, and Analytics. Each IPC median uses seven calls after one warmup in each of three launches. Logged payload sizes are reserialized JSON bytes before compression. Startup measures from WebDriver session creation through the populated Dashboard. It includes the renderer launch and test polling.
+
+```sh
+NOTEHELENA_BINARY="$PWD/src-tauri/target/release/notehelena" NOTEHELENA_BENCH_OPTIMIZED=1 \
+  dbus-run-session -- bash tests/native-desktop.sh large_data_native.py
+dbus-run-session -- bash tests/native-desktop.sh accessibility_native.py
+dbus-run-session -- bash tests/native-desktop.sh backup_recovery_native.py
+```
+
+For the Phase 12 baseline, use build `b4aee51444463e962ac9f28c9c7d4c80e3b32055` with `NOTEHELENA_BENCH_OPTIMIZED=0`. Keep `NOTEHELENA_BENCH_DATE` fixed for the comparison.
+
+The Phase 13 comparison ran the baseline and candidate twice. Each table latency is the median of six process medians. Timing includes the Tauri and WebKit round trip.
+
+| Release IPC operation | Before (ms) | After (ms) | Before (bytes) | After (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard summary and previews | 128.5 | 132.0 | 9,844 | 4,440 |
+| Calendar month selection | 143.5 | 150.5 | 1,367,160 | 34,809 |
+| Dashboard habits | 142.5 | 149.5 | 7,071 | 1,983 |
+| Broad History search, first page | 149.0 | 145.0 | 25,567 | 25,567 |
+| Broad History search, second page | 141.0 | 140.0 | 27,875 | 27,875 |
+| Selective History search | 148.0 | 139.5 | 25,897 | 25,897 |
+| Analytics, yearly preset | 141.0 | 149.5 | 11,604 | 11,604 |
+| Analytics, full fixture range | 155.5 | 152.5 | 23,680 | 23,680 |
+
+The Calendar payload fell 97.5%, the Dashboard preview payload 54.9%, and the Dashboard habit payload 72.0%. A standalone SQLite diagnostic on the same fixture measured about 4.1 ms to fetch the month’s 1,736 full rows and 0.16 ms to group the 31 date counts using a covering index. The standalone broad History query fell from 74.5 ms to 22.1 ms with the chronological scan. The ordered path was slower for selective search, so selective and filtered searches keep the original planner path. Analytics already uses bounded goal-event reads. Its query and result sizes stayed the same.
+
+First Dashboard load on a fresh fixture measured 3,002 and 2,034 ms before, and 2,342 and 1,938 ms after. Warm launch medians were 1,355 and 1,466 ms. The measured WebKit IPC latencies overlapped across runs. Several medians increased. The results establish smaller payloads and less SQLite work, with no consistent end-to-end latency improvement.
+
+Linux native verification exercised date keyboard navigation, focus after History deletion and backup dialogs, backup timestamps, and the 580×420 minimum window. The restore test held an exclusive SQLite lock while the application opened, checked the progress announcement and blocked close, and confirmed that recovery finished after the lock was released. Chromium checked all six routes at five viewport sizes in both themes and navigation densities. Browser emulation also passed in both themes at 125%, 150%, and 200% device scaling. Native Windows WebView2 scaling and Narrator remain unverified.
