@@ -176,8 +176,13 @@
   }
 
   .workspace-main {
+    scrollbar-width: none;
     touch-action: pan-y pinch-zoom;
     overscroll-behavior-x: none;
+  }
+
+  .workspace-main::-webkit-scrollbar {
+    display: none;
   }
 
   .edge-navigation-hint {
