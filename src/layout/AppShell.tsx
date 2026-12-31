@@ -21,9 +21,20 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
     if (lastPage.current === page.id) return;
     lastPage.current = page.id;
     const main = scroller.current;
-    main?.scrollTo(0, 0);
-    const headings = main?.querySelectorAll<HTMLElement>("[data-page-heading]");
-    Array.from(headings ?? []).find((heading) => !heading.closest("[hidden]"))?.focus({ preventScroll: true });
+    if (!main) return;
+    main.scrollTo(0, 0);
+    const focusHeading = () => {
+      const heading = [...main.querySelectorAll<HTMLElement>("[data-page-heading]")]
+        .find((candidate) => !candidate.closest("[hidden]") && candidate.getClientRects().length > 0);
+      heading?.focus({ preventScroll: true });
+      return Boolean(heading);
+    };
+    if (focusHeading()) return;
+    const observer = new MutationObserver(() => {
+      if (focusHeading()) observer.disconnect();
+    });
+    observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style"] });
+    return () => observer.disconnect();
   }, [page.id]);
 
   const densityLabel = compact ? "Show navigation labels" : "Use compact navigation";
@@ -33,6 +44,10 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
 
   return (
     <div className="workspace">
+      <a className="skip-workspace" href="#workspace-main" onClick={(event) => {
+        event.preventDefault();
+        scroller.current?.focus();
+      }}>Skip to workspace</a>
       <div className="ambient-fog" aria-hidden="true"><span /><span /><span /></div>
       <header className="app-chrome relative z-20 shrink-0">
         <div className="chrome-layout mx-auto max-w-360 px-[clamp(0.8rem,2.7vw,2.5rem)]">
@@ -57,7 +72,7 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
           </div>
         </div>
       </header>
-      <main ref={scroller} aria-label={page.title} className="@container relative min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <main ref={scroller} id="workspace-main" tabIndex={-1} aria-label={page.title} className="@container relative min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="workbench">{children}</div>
       </main>
     </div>

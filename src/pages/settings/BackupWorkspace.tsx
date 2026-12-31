@@ -42,6 +42,7 @@ export function BackupWorkspace() {
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const [notice, setNotice] = useState<{ message: string; error?: true }>();
   const inFlight = useRef(false);
+  const lastProgress = useRef<BackupProgress | undefined>(undefined);
   const { result, latest, retry } = useProductivityQuery(getBackupOverview, true, revision);
   const stage = progress?.stage;
   const busy = Boolean(working || stage);
@@ -49,27 +50,29 @@ export function BackupWorkspace() {
 
   useEffect(() => {
     let active = true;
-    let reading = false;
-    let revision: number | undefined;
+    let timer: number | undefined;
     async function update() {
-      if (reading) return;
-      reading = true;
+      let delay = working ? 500 : 4000;
       try {
         const status = await getBackupProgress();
         if (!active) return;
-        if (revision !== undefined && status.revision !== revision) setRevision((current) => current + 1);
-        revision = status.revision;
-        setProgress(status);
+        if (status.stage) delay = 500;
+        const previous = lastProgress.current;
+        if (previous && status.revision !== previous.revision) setRevision((current) => current + 1);
+        if (!previous || status.stage !== previous.stage || status.bytes !== previous.bytes ||
+            status.total !== previous.total || status.revision !== previous.revision) {
+          lastProgress.current = status;
+          setProgress(status);
+        }
       } catch {
         // The overview and command responses surface storage errors.
       } finally {
-        reading = false;
+        if (active) timer = window.setTimeout(() => { void update(); }, delay);
       }
     }
     void update();
-    const timer = window.setInterval(() => { void update(); }, 500);
-    return () => { active = false; window.clearInterval(timer); };
-  }, []);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [working]);
 
   async function run(label: string, action: () => Promise<string | undefined>) {
     if (inFlight.current) return;

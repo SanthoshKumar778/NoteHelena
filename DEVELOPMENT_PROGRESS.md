@@ -13,8 +13,8 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 5. Analytics and reports | 100% | Preset and custom reports, activity and goal analysis, Recharts views, and CSV export | Approved |
 | 6. Goals and habits | 100% | Goal lifecycle, milestones and manual progress, dated habit schedules and streaks, corrections, and dashboard quick completion | Approved |
 | 7. Activity history and advanced search | 100% | Paginated activity timeline and list, combined filters and sorting, FTS5, and reusable tags | Approved |
-| 8. Storage and recovery | 100% | Storage accounting and folder access, automatic and manual backups, retention, archive validation, staged restore, and rollback | Approval before Phase 9 |
-| 9. Windows release | 0% | None | Offline installer, upgrade, and desktop acceptance |
+| 8. Storage and recovery | 100% | Storage accounting and folder access, automatic and manual backups, retention, archive validation, staged restore, and rollback | Approved |
+| 9. Windows production readiness | 85% | IPC hardening, dependency fixes, startup and history optimization, recovery tests, and x64 installer configuration | Native Windows acceptance, offline WebView2 provisioning, DPI, Narrator, signing, and release approval |
 
 ## Phase 0 record
 
@@ -107,5 +107,16 @@ Percentages measure completion against each phase's scope and exit check in the 
 - The TypeScript and Vite production build, Linux Tauri build, formatting check, and all 39 Rust tests passed. Tests cover WAL snapshots during an uncommitted write, duplicate schedule suppression, retention, checksum and schema validation, duplicate ZIP entries, path rejection, safe rollback, permission errors, and insufficient space.
 - Linux Tauri/WebKit verified the native destination picker, manual and automatic backup, verification, confirmation and cancellation, narrow settings in both themes, restart restore, and the safety archive containing edits made after staging. Chromium checked all six routes at five viewport sizes in both themes and both navigation densities. Native Windows/WebView2 verification remains pending.
 - The Phase 8 commit containing this record captures the verified tree. The starting commit was `a85e2b75f7a53453d469c41857f5cce4e377385e`. Phase 9 Windows release verification awaits approval.
+
+## Phase 9 record
+
+- Restricted the production webview to the packaged origin, blocked popups and renderer drag-and-drop, and limited the Tauri capability to the audited workspace commands. Replaced general window destruction with a native close request and a matched journal-save acknowledgement. Logs omit private values, file locations, and raw SQLite errors, and are rotated with a size limit.
+- Updated rusqlite to 0.44.0, bundled SQLite to 3.55.0, and ZIP to 9.10.1. RustSec identified seven vulnerabilities before the updates and zero afterward. It still reports maintenance warnings for `chrono`, `chrono-tz`, `zbus_names`, `zvariant`, and `zvariant_derive`. npm audit reported zero known vulnerabilities.
+- Deferred History, Analytics, Goals, and Settings until first use. The initial JavaScript bundle dropped from 342.93 kB to 290.24 kB. History batches page tags in one query and retains the loaded page across navigation. Chart resizing is debounced and inactive backup polling runs less often. No new database indexes were required.
+- Added a killed-writer WAL test, bounded profile-pointer reads, SQLite defensive mode, and ownership checks for discarded restore staging. Schema 5 still accepts the previous data and archive format.
+- Configured the 0.1.1 x64 per-user NSIS package and created a Windows checklist. The Windows workflow builds the current and Phase 8 packages and checks upgrades and data retention on a disposable runner. Signing, offline WebView2 provisioning, Windows scaling, and Narrator acceptance require separate verification.
+- The frontend build, three frontend security and contrast tests, and 44 Rust tests passed on Linux. The Rust crash fixture is invoked by its parent test. Native Linux WebKit verified IPC denial, journal close and restart, goals, habits, analytics and CSV, and backup restoration. Chromium passed all six routes at five sizes in both themes and navigation densities, including keyboard focus and reduced motion.
+- A 50,044-record Linux fixture migrated and reached the dashboard in 2.4 seconds. In that run the debug desktop returned the first 40 broad search results in 364 ms and the dashboard query in 230 ms while creating an automatic backup. Navigation retained the first 80 history results. These measurements include IPC and are local samples.
+- The Phase 9 commit containing this record captures the verified tree. The starting commit was `d4267fd16b93552f55b3773abaf4eb7bb3768f6f`. Release approval remains pending.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.

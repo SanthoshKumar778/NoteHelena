@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { ChartNoAxesCombined, Target } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -41,14 +42,14 @@ function points(buckets: ReportBucket[]) {
 }
 
 export function ActivityTrend({ buckets, summarized }: { buckets: ReportBucket[]; summarized: boolean }) {
-  const data = points(buckets);
+  const data = useMemo(() => points(buckets), [buckets]);
   if (!data.some((point) => point.recorded > 0)) {
     return <EmptyState icon={ChartNoAxesCombined} title="No trend for this period" description="Try a different date range or record an activity in the calendar." />;
   }
   const label = (_: unknown, entries: readonly { payload?: { period?: string } }[]) => entries[0]?.payload?.period ?? "";
   return (
     <div className="h-64 min-w-0">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" debounce={80}>
         {summarized ? (
           <BarChart data={data} accessibilityLayer>
             <CartesianGrid vertical={false} stroke="var(--rule)" />
@@ -85,7 +86,7 @@ export function CompletionComparison({ current, previous }: { current: ReportPer
   ];
   return (
     <div className="h-52 min-w-0">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" debounce={80}>
         <BarChart data={data} accessibilityLayer>
           <CartesianGrid vertical={false} stroke="var(--rule)" />
           <XAxis dataKey="name" tick={tick} axisLine={false} tickLine={false} />
@@ -101,13 +102,13 @@ export function CompletionComparison({ current, previous }: { current: ReportPer
 }
 
 export function GoalAchievements({ buckets }: { buckets: ReportBucket[] }) {
-  const data = points(buckets);
+  const data = useMemo(() => points(buckets), [buckets]);
   if (!data.some((point) => point.achievements > 0)) {
     return <EmptyState icon={Target} title="No recorded goal achievements in this period" />;
   }
   return (
     <div className="h-48 min-w-0">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" debounce={80}>
         <BarChart data={data} accessibilityLayer margin={{ right: 8 }}>
           <XAxis dataKey="date" tick={tick} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={14} />
           <YAxis width={32} allowDecimals={false} tick={tick} axisLine={false} tickLine={false} />
@@ -133,7 +134,7 @@ export function GoalProgressChart({ goals }: { goals: Goal[] }) {
   });
   return (
     <div className="min-w-0" style={{ height: 54 + data.length * 36 }}>
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" debounce={80}>
         <BarChart data={data} layout="vertical" accessibilityLayer margin={{ right: 8 }}>
           <XAxis type="number" domain={[0, 100]} tick={tick} tickFormatter={(value) => `${value}%`} />
           <YAxis type="category" dataKey="id" tick={tick} width={106} axisLine={false} tickLine={false}

@@ -1,4 +1,4 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BookOpen, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -52,15 +52,22 @@ export function CalendarPage({ active, addRequest, historyRevision, onChange }: 
     let disposed = false;
     let unlisten: (() => void) | undefined;
     const windowHandle = getCurrentWindow();
-    void windowHandle.onCloseRequested(async (event) => {
-      if (!await flush()) {
-        event.preventDefault();
-        window.location.hash = "calendar";
+    void windowHandle.listen<number>("notehelena://flush-journal", async ({ payload }) => {
+      const saved = await flush();
+      if (!saved) window.location.hash = "calendar";
+      try {
+        await invoke("finish_journal_close", { saved, request: payload });
+      } catch {
+        setOperationError("The close request expired. Try closing the window again.");
       }
-    }).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    }).catch(console.error);
+    }).then(async (stop) => {
+      if (disposed) {
+        await stop();
+        return;
+      }
+      unlisten = stop;
+      await invoke("enable_journal_close");
+    }).catch(() => setOperationError("Could not register the journal's close protection."));
     return () => { disposed = true; unlisten?.(); };
   }, [available, flush]);
 

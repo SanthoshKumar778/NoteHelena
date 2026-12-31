@@ -1,11 +1,14 @@
 {
   "identifier": "main-storage",
-  "description": "Permit local journal, productivity and goal operations, storage readiness, and native window lifecycle in the main window.",
+  "description": "Local NoteHelena workspace commands and read-only event subscriptions for the main webview.",
   "windows": [
     "main"
   ],
   "permissions": [
     "allow-storage-status",
+    "allow-enable-journal-close",
+    "allow-finish-journal-close",
+    "allow-set-page-title",
     "allow-list-activities",
     "allow-save-activity",
     "allow-delete-activity",
@@ -39,8 +42,6 @@
     "allow-cleanup-backups",
     "allow-open-storage-folder",
     "core:event:allow-listen",
-    "core:event:allow-unlisten",
-    "core:window:allow-destroy",
-    "core:window:allow-set-title"
+    "core:event:allow-unlisten"
   ]
 }

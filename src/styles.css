@@ -792,3 +792,21 @@
     }
   }
 }
+
+@layer components {
+  .skip-workspace {
+    position: fixed;
+    z-index: 30;
+    top: 0.6rem;
+    left: 0.6rem;
+    transform: translateY(-200%);
+    padding: 0.55rem 0.8rem;
+    border-radius: var(--radius-control);
+    color: var(--on-accent);
+    background: var(--accent);
+  }
+
+  .skip-workspace:focus-visible {
+    transform: none;
+  }
+}

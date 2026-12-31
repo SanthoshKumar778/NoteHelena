@@ -3,7 +3,7 @@ mod restore;
 #[cfg(test)]
 mod tests;
 
-use crate::storage::{ensure_directory, reject_link, verify_snapshot};
+use crate::storage::{ensure_directory, read_active_profile, reject_link, verify_snapshot};
 use anyhow::{ensure, Context, Result};
 pub use archive::Kind;
 use archive::{canonical_uuid, read_manifest, snapshot, verify_archive, Manifest};
@@ -310,13 +310,8 @@ impl Backups {
     }
 
     fn active_profile(&self) -> Result<Uuid> {
-        let path = self.root.join("active-profile");
-        ensure!(
-            checked_file(&path)?.len() <= 64,
-            "The active profile pointer is invalid."
-        );
-        Uuid::parse_str(fs::read_to_string(path)?.trim())
-            .context("The active profile pointer is invalid.")
+        read_active_profile(&self.root)
+            .context("The active profile pointer is unavailable or invalid.")
     }
 
     fn profile_path(&self, id: Uuid) -> Result<PathBuf> {
@@ -618,20 +613,29 @@ impl Backups {
     }
 }
 
+pub fn diagnostic_class(error: &anyhow::Error) -> &'static str {
+    for cause in error.chain() {
+        if let Some(error) = cause.downcast_ref::<io::Error>() {
+            return match error.kind() {
+                io::ErrorKind::StorageFull => "disk_full",
+                io::ErrorKind::PermissionDenied => "permission_denied",
+                io::ErrorKind::NotFound => "file_unavailable",
+                _ => "io_error",
+            };
+        }
+        if let Some(error) = cause.downcast_ref::<rusqlite::Error>() {
+            return if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+                "disk_full"
+            } else {
+                "sqlite_error"
+            };
+        }
+    }
+    "operation_failed"
+}
+
 pub fn error_message(error: &anyhow::Error) -> String {
-    let disk_full = error
-        .chain()
-        .filter_map(|cause| cause.downcast_ref::<io::Error>())
-        .any(|cause| cause.kind() == io::ErrorKind::StorageFull);
-    if disk_full
-        || error.chain().any(|cause| {
-            cause
-                .downcast_ref::<rusqlite::Error>()
-                .is_some_and(|error| {
-                    error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)
-                })
-        })
-    {
+    if diagnostic_class(error) == "disk_full" {
         return "The destination does not have enough free space. Free space or choose a different folder.".into();
     }
     format!("{error:#}")

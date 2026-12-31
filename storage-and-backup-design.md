@@ -1,6 +1,6 @@
 # Storage and backup design
 
-NoteHelena uses Tauri's app-local data directory and a stable application identifier. Each profile keeps its SQLite database and attachment bytes together. The active profile is chosen by a local pointer. Backup archives live outside profile directories.
+New Windows installations use `%LOCALAPPDATA%\NoteHelena\data\`. Existing pre-release installations with data under `%LOCALAPPDATA%\com.notehelena.desktop\` continue using that location when the new location has no active profile. This preserves absolute paths in existing backup catalogs. On other platforms, NoteHelena uses Tauri's app-local data directory. Each profile keeps its SQLite database and attachment bytes together. The active profile is chosen by a local pointer. Backup archives live outside profile directories.
 
 | Path under app-local data | Purpose |
 | --- | --- |
@@ -26,12 +26,14 @@ After a new automatic archive verifies, retention rechecks the managed automatic
 
 1. In Settings, choose a backup and explicitly confirm the restore. Rust checks schema compatibility, archive and file checksums, allowed names, regular file types, duplicate paths, restore size, and available space. It extracts to a separate profile on the app-data volume, validates SQLite and its references, applies supported migrations, and checks the FTS5 index. It records the staged profile and its checksums without changing the live pointer.
 2. Close and reopen NoteHelena. Before opening the working SQLite connection, startup rechecks the staged profile and takes a verified safety backup of the current profile. This includes committed changes made after staging. If the safety backup cannot be verified, the live profile stays active.
-3. Startup switches the active-profile pointer atomically and checks that the restored profile opens. If reopening fails, it reinstates the previous pointer. The previous profile and the safety archive are retained. A restart interrupted after the pointer switch checks the restored profile and can still roll back. Settings reports the result and allows cancelling a staged restore before restart.
+3. Startup switches the active-profile pointer atomically and checks that the restored profile opens. If reopening fails, it reinstates the previous pointer. The previous profile and the safety archive are retained. A restart interrupted after the pointer switch checks the restored profile and can still roll back. Settings reports the result and allows cancelling a staged restore before restart. Cancellation removes only a copy that the app marked as disposable. An unrecognized staged directory stays intact.
 
 Format 1 currently accepts NoteHelena SQLite schemas 1 through 5. Schema 5 remains the live database version. Raw SQLite files created before migrations remain in the managed backup folder as migration recovery copies. Restore through Settings uses ZIP archives. The safety-backup requirement applies even when the current database is damaged.
 
 ## Storage accounting
 
 The database figure includes active SQLite sidecars. Settings displays active attachment bytes and available automatic, manual, and safety archive bytes. Total usage includes managed app data, retained profiles, and registered archives outside the app-data folder. Free space refers to the app-data drive. Manual backup creation separately checks the chosen destination. Settings opens the resolved attachments, managed backups, and last manual destination folders through the operating system.
+
+Windows builds use a per-user NSIS installer. Installer operations are configured to preserve the current and legacy data locations. Review the native Windows results in the [installation guide](WINDOWS_INSTALLATION.md).
 
 See [architecture](architecture.md), [database design](database-design.md), and [testing strategy](testing-strategy.md).

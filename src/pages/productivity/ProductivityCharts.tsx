@@ -44,7 +44,7 @@ export function TrendChart({ current, previous }: { current: Period; previous: P
   return (
     <>
       <div className="h-64 min-w-0">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" debounce={80}>
           <BarChart data={rows} accessibilityLayer margin={{ top: 8, right: 8, bottom: 4, left: 0 }} barGap={3}>
             <CartesianGrid vertical={false} stroke="var(--rule)" />
             <XAxis
@@ -123,7 +123,7 @@ export function CategoryChart({ categories }: { categories: CategoryCounts[] }) 
   return (
     <>
       <div className="relative mx-auto h-48 w-full min-w-0">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" debounce={80}>
           <PieChart accessibilityLayer>
             <Pie
               data={entries} nameKey="label" dataKey="value" stroke="var(--surface)" strokeWidth={2}

@@ -3,6 +3,9 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "storage_status",
+            "enable_journal_close",
+            "finish_journal_close",
+            "set_page_title",
             "list_activities",
             "save_activity",
             "delete_activity",

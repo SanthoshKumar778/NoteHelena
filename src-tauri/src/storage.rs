@@ -1,12 +1,13 @@
 use anyhow::{bail, ensure};
 use rusqlite::{
     backup::{Backup, StepResult},
+    config::DbConfig,
     Connection, OpenFlags, TransactionBehavior,
 };
 use std::{
     error::Error,
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -35,9 +36,8 @@ impl Storage {
         }
 
         let pointer = root.join("active-profile");
-        reject_link(&pointer)?;
-        match fs::read_to_string(&pointer) {
-            Ok(id) => Self::open_profile(root, Uuid::parse_str(id.trim())?, false),
+        match read_active_profile(root) {
+            Ok(id) => Self::open_profile(root, id, false),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let id = Uuid::new_v4();
                 let storage = Self::open_profile(root, id, true)?;
@@ -48,8 +48,7 @@ impl Storage {
                     Ok(_) => Ok(storage),
                     Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                         storage.close()?;
-                        reject_link(&pointer)?;
-                        let id = Uuid::parse_str(fs::read_to_string(pointer)?.trim())?;
+                        let id = read_active_profile(root)?;
                         Self::open_profile(root, id, false)
                     }
                     Err(error) => Err(error.into()),
@@ -60,7 +59,10 @@ impl Storage {
     }
 
     pub(crate) fn open_profile(root: &Path, id: Uuid, create: bool) -> StorageResult<Self> {
-        let profile = root.join("profiles").join(id.to_string());
+        reject_link(root)?;
+        let profiles = root.join("profiles");
+        reject_link(&profiles)?;
+        let profile = profiles.join(id.to_string());
         reject_link(&profile)?;
         if create {
             fs::create_dir(&profile)?;
@@ -74,7 +76,7 @@ impl Storage {
         ] {
             reject_link(&profile.join(filename))?;
         }
-        let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+        let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         if create {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
         }
@@ -83,6 +85,8 @@ impl Storage {
         ensure_directory(&profile.join("attachments"))?;
         ensure_directory(&profile.join("staging"))?;
         connection.busy_timeout(Duration::from_secs(5))?;
+        connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+        connection.set_prepared_statement_cache_capacity(32);
         connection.execute_batch(
             "PRAGMA foreign_keys = ON;
              PRAGMA journal_mode = WAL;
@@ -103,6 +107,41 @@ impl Storage {
     pub fn close(self) -> rusqlite::Result<()> {
         self.connection.close().map_err(|(_, error)| error)
     }
+}
+
+pub fn windows_data_root(local_data: &Path, legacy: &Path) -> PathBuf {
+    // The per-user installer owns the directory above this one. The legacy
+    // root retains its catalog paths and remains usable on existing installs.
+    let preferred = local_data.join("NoteHelena").join("data");
+    let path_present = |path: &Path| !matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound);
+    let legacy_has_data = ["active-profile", "profiles", "backups"]
+        .iter()
+        .any(|name| path_present(&legacy.join(name)));
+    if !path_present(&preferred.join("active-profile")) && legacy_has_data {
+        return legacy.to_path_buf();
+    }
+    preferred
+}
+
+pub(crate) fn read_active_profile(root: &Path) -> io::Result<Uuid> {
+    let path = root.join("active-profile");
+    reject_link(root)?;
+    reject_link(&path)?;
+    if !fs::symlink_metadata(&path)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "The active profile pointer is not a regular file",
+        ));
+    }
+    let mut id = String::new();
+    fs::File::open(path)?.take(65).read_to_string(&mut id)?;
+    if id.len() > 64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "The active profile pointer is too large",
+        ));
+    }
+    Uuid::parse_str(id.trim()).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 pub(crate) fn ensure_directory(path: &Path) -> io::Result<()> {
@@ -284,6 +323,98 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_install_paths_keep_legacy_profiles_and_prefer_an_initialized_current_location() {
+        let root = tempfile::tempdir().unwrap();
+        let legacy = root.path().join("com.notehelena.desktop");
+        let preferred = root.path().join("NoteHelena").join("data");
+        fs::create_dir_all(legacy.join("logs")).unwrap();
+        assert_eq!(windows_data_root(root.path(), &legacy), preferred);
+        let old = Storage::open(&legacy).unwrap();
+        let old_profile = read_active_profile(&legacy).unwrap();
+        assert_eq!(windows_data_root(root.path(), &legacy), legacy);
+        fs::create_dir_all(&preferred).unwrap();
+        assert_eq!(windows_data_root(root.path(), &legacy), legacy);
+        let new = Storage::open(&preferred).unwrap();
+        assert_eq!(windows_data_root(root.path(), &legacy), preferred);
+        assert_eq!(read_active_profile(&legacy).unwrap(), old_profile);
+        old.close().unwrap();
+        new.close().unwrap();
+    }
+
+    #[test]
+    fn rejects_an_oversized_active_pointer_without_replacing_it() {
+        let root = tempfile::tempdir().unwrap();
+        let storage = Storage::open(root.path()).unwrap();
+        storage.close().unwrap();
+        let pointer = root.path().join("active-profile");
+        let data = vec![b'a'; 128];
+        fs::write(&pointer, &data).unwrap();
+        assert!(Storage::open(root.path()).is_err());
+        assert_eq!(fs::read(pointer).unwrap(), data);
+    }
+
+    #[test]
+    fn a_killed_writer_recovers_committed_wal_and_rolls_back_the_open_transaction() {
+        let root = tempfile::tempdir().unwrap();
+        Storage::open(root.path()).unwrap().close().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "storage::tests::crash_fixture_child",
+            ])
+            .env("NOTEHELENA_CRASH_FIXTURE", root.path())
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(15);
+        while !root.path().join("fixture-ready").exists() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let reached_transaction = root.path().join("fixture-ready").exists();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(
+            reached_transaction,
+            "The writer never reached the open transaction"
+        );
+        let recovered = Storage::open(root.path()).unwrap();
+        let mut values = recovered
+            .connection
+            .prepare("SELECT key,value_json FROM settings ORDER BY key")
+            .unwrap();
+        let rows = values
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(rows, [("committed".into(), "42".into())]);
+        check_integrity(&recovered.connection, MIGRATIONS.len()).unwrap();
+    }
+
+    #[test]
+    #[ignore = "launched and killed by the WAL recovery test"]
+    fn crash_fixture_child() {
+        let Some(root) = std::env::var_os("NOTEHELENA_CRASH_FIXTURE") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        let storage = Storage::open(&root).unwrap();
+        storage
+            .connection
+            .execute_batch(
+                "INSERT INTO settings VALUES ('committed','42');
+             BEGIN IMMEDIATE;
+             UPDATE settings SET value_json='99' WHERE key='committed';
+             INSERT INTO settings VALUES ('uncommitted','1');",
+            )
+            .unwrap();
+        fs::write(root.join("fixture-ready"), b"ready").unwrap();
+        std::thread::sleep(Duration::from_secs(20));
+    }
+
+    #[test]
     fn initializes_profile_directories_and_sqlite() {
         let root = tempfile::tempdir().unwrap();
         let storage = Storage::open(root.path()).unwrap();
@@ -302,6 +433,10 @@ mod tests {
                 .unwrap();
             assert_eq!(value, expected);
         }
+        assert!(storage
+            .connection
+            .db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE)
+            .unwrap());
         let journal: String = storage
             .connection
             .pragma_query_value(None, "journal_mode", |row| row.get(0))

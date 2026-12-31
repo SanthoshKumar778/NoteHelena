@@ -1,18 +1,20 @@
-import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AppShell } from "./layout/AppShell";
 import { currentPage } from "./layout/navigation";
 import { useTheme } from "./lib/preferences";
 import { getStorageStatus } from "./lib/storage";
 import { getDashboardOverview, useProductivityQuery, type Grain } from "./lib/productivity";
-import { ActivityHistory } from "./pages/ActivityHistory";
-import { Analytics } from "./pages/Analytics";
-import { Goals } from "./pages/Goals";
 import { CalendarPage } from "./pages/calendar/CalendarPage";
 import { Dashboard } from "./pages/Dashboard";
 import { todayKey } from "./pages/calendar/dates";
-import { Settings, type StorageState } from "./pages/Settings";
+import type { StorageState } from "./pages/Settings";
+
+const ActivityHistory = lazy(() => import("./pages/ActivityHistory").then((module) => ({ default: module.ActivityHistory })));
+const Analytics = lazy(() => import("./pages/Analytics").then((module) => ({ default: module.Analytics })));
+const Goals = lazy(() => import("./pages/Goals").then((module) => ({ default: module.Goals })));
+const Settings = lazy(() => import("./pages/Settings").then((module) => ({ default: module.Settings })));
+const loadingPage = <p role="status" className="py-4 text-sm text-muted">Opening workspace…</p>;
 
 export default function App() {
   const [page, setPage] = useState(currentPage);
@@ -32,8 +34,8 @@ export default function App() {
   }, [onJournalChange]);
   const [goalRevision, setGoalRevision] = useState(0);
   const [habitRevision, setHabitRevision] = useState(0);
-  const onHabitChange = () => setHabitRevision((revision) => revision + 1);
-  const onGoalChange = () => setGoalRevision((revision) => revision + 1);
+  const onHabitChange = useCallback(() => setHabitRevision((revision) => revision + 1), []);
+  const onGoalChange = useCallback(() => setGoalRevision((revision) => revision + 1), []);
   const [activityRequest, setActivityRequest] = useState(0);
   const [chosenDate, setAnchor] = useState<string | null>(null);
   const [grain, setGrain] = useState<Grain>("week");
@@ -68,8 +70,8 @@ export default function App() {
   useEffect(() => {
     const title = `${page.title} · NoteHelena`;
     document.title = title;
-    if (isTauri()) void getCurrentWindow().setTitle(title).catch(console.error);
-  }, [page.title]);
+    if (isTauri()) void invoke("set_page_title", { page: page.id }).catch(() => {});
+  }, [page.id, page.title]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -89,10 +91,14 @@ export default function App() {
       )}
       {visitedCalendar && <CalendarPage active={page.id === "calendar"} addRequest={activityRequest} historyRevision={historyRevision} onChange={onJournalChange} />}
       {page.id === "dashboard" && <Dashboard {...explorer} onAddActivity={addTodayActivity} onGoalSaved={onGoalChange} habitRevision={habitRevision} onHabitChange={onHabitChange} />}
-      {page.id === "analytics" && <Analytics today={today} revision={journalRevision + goalRevision} />}
-      {visitedHistory && <ActivityHistory active={page.id === "activity"} revision={journalRevision} onChange={onHistoryChange} />}
-      {page.id === "goals" && <Goals today={today} revision={goalRevision} onChange={onGoalChange} habitRevision={habitRevision} onHabitChange={onHabitChange} />}
-      {page.id === "settings" && <Settings theme={theme} setTheme={setTheme} storage={storage} />}
+      {visitedHistory && <Suspense fallback={page.id === "activity" ? loadingPage : null}>
+        <ActivityHistory active={page.id === "activity"} revision={journalRevision} onChange={onHistoryChange} />
+      </Suspense>}
+      <Suspense fallback={loadingPage}>
+        {page.id === "analytics" && <Analytics today={today} revision={journalRevision + goalRevision} />}
+        {page.id === "goals" && <Goals today={today} revision={goalRevision} onChange={onGoalChange} habitRevision={habitRevision} onHabitChange={onHabitChange} />}
+        {page.id === "settings" && <Settings theme={theme} setTheme={setTheme} storage={storage} />}
+      </Suspense>
     </AppShell>
   );
 }

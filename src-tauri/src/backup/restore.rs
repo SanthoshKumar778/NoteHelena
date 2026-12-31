@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 use uuid::Uuid;
 
+const STAGING_MARKER: &str = ".notehelena-restore-stage";
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RestoreNotice {
@@ -73,6 +75,10 @@ impl Backups {
         let version =
             prepare_restored_database(&temporary.path().join(DATABASE), manifest.schema_version)?;
         fs::create_dir(temporary.path().join("staging"))?;
+        atomic_file(
+            &temporary.path().join(STAGING_MARKER),
+            staged.to_string().as_bytes(),
+        )?;
         let files = manifest
             .files
             .iter()
@@ -123,6 +129,11 @@ impl Backups {
         sync_directory(&self.root)?;
         let directory = self.profile_path(staged)?;
         checked_directory(&directory)?;
+        let marker = directory.join(STAGING_MARKER);
+        // Older builds did not identify disposable copies. Leave those profiles intact.
+        if !owned_stage(&marker, staged) {
+            return Ok(());
+        }
         fs::remove_dir_all(directory)
             .context("The restore was cancelled, but the staged copy could not be removed.")?;
         Ok(())
@@ -193,6 +204,11 @@ impl Backups {
         self.create(Kind::Safety, &self.backups, Utc::now())
             .context("The current profile could not be backed up safely. It remains active.")?;
 
+        let marker = stage.join(STAGING_MARKER);
+        if owned_stage(&marker, staged) {
+            fs::remove_file(marker)?;
+            sync_directory(&stage)?;
+        }
         if let Err(error) = self.switch_profile(staged) {
             if self.active_profile().ok() == Some(staged) {
                 self.switch_profile(previous)
@@ -233,4 +249,9 @@ fn ids(pending: &PendingRestore) -> Result<(Uuid, Uuid)> {
         "The staged and active profile IDs cannot match."
     );
     Ok((previous, staged))
+}
+
+fn owned_stage(marker: &std::path::Path, staged: Uuid) -> bool {
+    super::checked_file(marker).is_ok_and(|info| info.len() == 36)
+        && fs::read_to_string(marker).is_ok_and(|id| id == staged.to_string())
 }

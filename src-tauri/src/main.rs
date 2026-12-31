@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod desktop;
+
+use desktop::{enable_journal_close, finish_journal_close, set_page_title, JournalClose};
 use notehelena::{
     backup::{self, BackupItem, Backups, Folder, Overview, ProgressState},
     dashboard::{DashboardOverview, Grain},
@@ -19,7 +22,7 @@ use std::{
 };
 use tauri::{AppHandle, Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_log::{Target, TargetKind};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,7 +56,10 @@ fn storage_status(
         .as_ref()
         .ok_or_else(CommandError::storage_unavailable)?;
     let schema_version = storage.schema_version().map_err(|error| {
-        log::error!("Unable to read the local schema version: {error}");
+        log::error!(
+            "Storage schema version read failed ({:?})",
+            error.sqlite_error_code()
+        );
         CommandError::storage_unavailable()
     })?;
     Ok(StorageStatus { schema_version })
@@ -71,7 +77,10 @@ impl From<JournalError> for CommandError {
                 message: "This activity no longer exists.",
             },
             JournalError::Database(error) => {
-                log::error!("Journal database operation failed: {error}");
+                log::error!(
+                    "Journal database operation failed ({:?})",
+                    error.sqlite_error_code()
+                );
                 Self {
                     code: "journal_database_error",
                     message: "The journal could not access local storage. Try again.",
@@ -96,8 +105,8 @@ async fn storage_operation<T: Send + 'static, E: Into<CommandError>>(
         operation(storage).map_err(Into::into)
     })
     .await
-    .map_err(|error| {
-        log::error!("Database worker failed: {error}");
+    .map_err(|_| {
+        log::error!("Database worker stopped unexpectedly");
         CommandError::storage_unavailable()
     })?
 }
@@ -137,14 +146,17 @@ impl From<ProductivityError> for CommandError {
                 message,
             },
             ProductivityError::Export(error) => {
-                log::error!("Report export failed: {error}");
+                log::error!("Report export failed ({:?})", error.kind());
                 Self {
                     code: "report_export_failed",
                     message: "Could not save the CSV in the local exports folder. Check available space and folder permissions, then try again.",
                 }
             }
             ProductivityError::Database(error) => {
-                log::error!("Productivity database operation failed: {error}");
+                log::error!(
+                    "Productivity database operation failed ({:?})",
+                    error.sqlite_error_code()
+                );
                 Self {
                     code: "productivity_database_error",
                     message: "Could not access your productivity data. Try again.",
@@ -324,7 +336,10 @@ struct BackupError {
 
 impl From<anyhow::Error> for BackupError {
     fn from(error: anyhow::Error) -> Self {
-        log::error!("Backup operation failed: {error:#}");
+        log::error!(
+            "Backup operation failed ({})",
+            backup::diagnostic_class(&error)
+        );
         Self {
             message: backup::error_message(&error),
         }
@@ -343,7 +358,9 @@ async fn backup_operation<T: Send + 'static>(
     let service = backup_service(&app)?;
     tauri::async_runtime::spawn_blocking(move || operation(&service, &app).map_err(Into::into))
         .await
-        .map_err(|error| BackupError::from(anyhow::anyhow!("The backup worker stopped: {error}")))?
+        .map_err(|_| {
+            BackupError::from(anyhow::anyhow!("The backup worker stopped unexpectedly."))
+        })?
 }
 
 #[tauri::command]
@@ -435,7 +452,7 @@ async fn open_storage_folder(app: AppHandle, folder: Folder) -> Result<(), Backu
     .await
 }
 
-fn schedule_backups(service: Arc<Backups>) {
+fn schedule_backups(service: Arc<Backups>) -> tauri::async_runtime::JoinHandle<()> {
     tauri::async_runtime::spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_secs(60));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -449,11 +466,14 @@ fn schedule_backups(service: Arc<Backups>) {
             {
                 Ok(Ok(Some(_))) => log::info!("Automatic backup verified"),
                 Ok(Ok(None)) => {}
-                Ok(Err(error)) => log::error!("Automatic backup failed: {error:#}"),
-                Err(error) => log::error!("Automatic backup worker stopped: {error}"),
+                Ok(Err(error)) => log::error!(
+                    "Automatic backup failed ({})",
+                    backup::diagnostic_class(&error)
+                ),
+                Err(_) => log::error!("Automatic backup worker stopped unexpectedly"),
             }
         }
-    });
+    })
 }
 
 fn main() {
@@ -466,25 +486,32 @@ fn main() {
         }))
         .plugin(
             tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .filter(|metadata| metadata.target().starts_with("notehelena"))
+                .max_file_size(256 * 1024)
+                .rotation_strategy(RotationStrategy::KeepSome(3))
                 .targets([Target::new(TargetKind::LogDir { file_name: None })])
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
+        .manage(JournalClose::default())
+        .on_window_event(desktop::on_close_requested)
         .setup(|app| {
-            let root = app.path().app_local_data_dir();
+            let startup = std::time::Instant::now();
+            let root = desktop::data_root(app);
             let service = root
                 .as_ref()
                 .ok()
                 .and_then(|root| match Backups::new(root) {
                     Ok(service) => Some(Arc::new(service)),
                     Err(error) => {
-                        log::error!("Backup storage startup failed: {error:#}");
+                        log::error!("Backup storage startup failed ({})", backup::diagnostic_class(&error));
                         None
                     }
                 });
             if let Some(service) = &service {
                 if let Err(error) = service.restore_on_startup() {
-                    log::error!("Startup restore failed: {error:#}");
+                    log::error!("Startup restore failed ({})", backup::diagnostic_class(&error));
                 }
             }
             let storage = root
@@ -495,8 +522,8 @@ fn main() {
                     log::info!("Local storage initialized");
                     Some(storage)
                 }
-                Err(error) => {
-                    log::error!("Local storage startup failed: {error}");
+                Err(_) => {
+                    log::error!("Local storage could not initialize. Check the app data location and folder permissions.");
                     None
                 }
             }));
@@ -505,13 +532,17 @@ fn main() {
                 .lock()
                 .is_ok_and(|storage| storage.is_some());
             app.manage(service.clone());
-            if let Some(service) = service.filter(|_| storage_ready) {
-                schedule_backups(service);
-            }
+            let scheduler = service.filter(|_| storage_ready).map(schedule_backups);
+            app.manage(Mutex::new(scheduler));
+            log::info!("Storage services initialized in {} ms", startup.elapsed().as_millis());
+            desktop::open_window(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             storage_status,
+            enable_journal_close,
+            finish_journal_close,
+            set_page_title,
             list_activities,
             save_activity,
             delete_activity,
@@ -549,12 +580,16 @@ fn main() {
         .expect("Unable to start the NoteHelena desktop shell")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                let scheduler = app.state::<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>();
+                if let Some(task) = scheduler.lock().unwrap_or_else(|error| error.into_inner()).take() {
+                    task.abort();
+                }
                 let state = app.state::<Mutex<Option<Storage>>>();
                 let mut storage = state.lock().unwrap_or_else(|error| error.into_inner());
                 if let Some(storage) = storage.take() {
                     match storage.close() {
                         Ok(()) => log::info!("Local storage closed"),
-                        Err(error) => log::error!("Local storage close failed: {error}"),
+                        Err(error) => log::error!("Local storage close failed ({:?})", error.sqlite_error_code()),
                     }
                 }
             }

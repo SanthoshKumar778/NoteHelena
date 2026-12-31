@@ -439,3 +439,24 @@ fn insufficient_free_space_preserves_the_active_profile_and_existing_backup() {
     assert_eq!(backups.overview().unwrap().items.len(), 1);
     assert_eq!(fs::read_dir(&backups.work).unwrap().count(), 0);
 }
+
+#[test]
+fn cancelling_a_stale_marker_cannot_remove_an_original_profile() {
+    let (root, backups, storage) = fixture();
+    let existing_profile = Uuid::new_v4();
+    let directory = backups.profile_path(existing_profile).unwrap();
+    fs::create_dir(&directory).unwrap();
+    fs::write(directory.join("original-record"), b"original").unwrap();
+    let manual = backups.create_manual(&backups.backups).unwrap();
+    backups.stage_restore(&manual.id, true).unwrap();
+    let mut marker: serde_json::Value = read_json(&backups.pending_path()).unwrap().unwrap();
+    marker["staged"] = serde_json::Value::String(existing_profile.to_string());
+    write_json(&backups.pending_path(), &marker).unwrap();
+    backups.cancel_restore().unwrap();
+    assert_eq!(
+        fs::read(directory.join("original-record")).unwrap(),
+        b"original"
+    );
+    assert!(!root.path().join("pending-restore.json").exists());
+    storage.close().unwrap();
+}

@@ -12,10 +12,19 @@ use crate::{
 };
 use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::LazyLock,
+};
 pub use tags::{Tag, TagInput};
 
 const PAGE_SIZE: usize = 40;
+static PAGE_TAGS_SQL: LazyLock<String> = LazyLock::new(|| {
+    let placeholders = vec!["?"; PAGE_SIZE].join(",");
+    format!("SELECT tags.id,tags.name,activity_tags.activity_id FROM activity_tags
+        JOIN tags ON tags.id=activity_tags.tag_id WHERE activity_tags.activity_id IN ({placeholders})
+        ORDER BY tags.name_key,tags.id")
+});
 const START: &str = "coalesce(start_at, -9223372036854775808)";
 
 #[derive(Clone, Copy, Deserialize)]
@@ -215,35 +224,55 @@ impl Storage {
 
     pub fn search_history(&self, filter: HistoryFilter) -> Result<HistoryPage, JournalError> {
         let (sql, args) = search_sql(&filter)?;
-        let mut query = self.connection.prepare_cached(&sql)?;
-        let mut rows = query.query(params_from_iter(args))?;
-        let mut records = Vec::new();
-        let mut cursor = None;
-        while let Some(row) = rows.next()? {
-            if records.len() == PAGE_SIZE {
-                return Ok(HistoryPage {
-                    records,
-                    next: cursor,
+        let snapshot = self.connection.unchecked_transaction()?;
+        let (mut records, next) = {
+            let mut query = snapshot.prepare_cached(&sql)?;
+            let mut rows = query.query(params_from_iter(args))?;
+            let mut records = Vec::with_capacity(PAGE_SIZE);
+            let mut cursor = None;
+            let mut has_more = false;
+            while let Some(row) = rows.next()? {
+                if records.len() == PAGE_SIZE {
+                    has_more = true;
+                    break;
+                }
+                cursor = Some(Cursor {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    date: row.get(3)?,
+                    start_at: row.get(5)?,
+                    created_at: row.get(9)?,
+                    updated_at: row.get(10)?,
+                });
+                records.push(HistoricalActivity {
+                    activity: read_activity(row)?,
+                    tags: Vec::new(),
                 });
             }
-            let id: String = row.get(0)?;
-            cursor = Some(Cursor {
-                id: id.clone(),
-                title: row.get(1)?,
-                date: row.get(3)?,
-                start_at: row.get(5)?,
-                created_at: row.get(9)?,
-                updated_at: row.get(10)?,
-            });
-            records.push(HistoricalActivity {
-                activity: read_activity(row)?,
-                tags: activity_tags(&self.connection, &id)?,
-            });
+            (records, if has_more { cursor } else { None })
+        };
+        if !records.is_empty() {
+            let mut query = snapshot.prepare_cached(&PAGE_TAGS_SQL)?;
+            let ids = records
+                .iter()
+                .map(|row| Some(row.activity.id.as_str()))
+                .chain(std::iter::repeat(None))
+                .take(PAGE_SIZE);
+            let mut by_activity = HashMap::<String, Vec<Tag>>::new();
+            for association in query.query_map(params_from_iter(ids), |row| {
+                Ok((row.get::<_, String>(2)?, tags::read_tag(row)?))
+            })? {
+                let (id, tag) = association?;
+                by_activity.entry(id).or_default().push(tag);
+            }
+            for record in &mut records {
+                if let Some(tags) = by_activity.remove(&record.activity.id) {
+                    record.tags = tags;
+                }
+            }
         }
-        Ok(HistoryPage {
-            records,
-            next: None,
-        })
+        snapshot.commit()?;
+        Ok(HistoryPage { records, next })
     }
 
     pub fn save_history_activity(

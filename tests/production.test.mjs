@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const json = (path) => JSON.parse(read(path));
+
+test("the renderer capability grants exactly the registered workspace commands", () => {
+  const config = json("src-tauri/tauri.conf.json");
+  const capability = json("src-tauri/capabilities/main.json");
+  const build = read("src-tauri/build.rs").split(".commands(&[")[1].split("])")[0];
+  const native = read("src-tauri/src/main.rs").split("tauri::generate_handler![")[1].split("]")[0];
+  const advertised = [...build.matchAll(/"([a-z_]+)"/g)].map(([, name]) => name);
+  const registered = native.split(",").map((name) => name.trim()).filter(Boolean);
+  assert.deepEqual(advertised.toSorted(), registered.toSorted());
+  assert.deepEqual(config.app.security.capabilities, [capability.identifier]);
+  assert.deepEqual(capability.windows, ["main"]);
+  assert.equal(capability.remote, undefined);
+  assert.deepEqual(capability.permissions.toSorted(), [
+    ...advertised.map((name) => `allow-${name.replaceAll("_", "-")}`),
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+  ].toSorted());
+});
+
+test("production web content, navigation and Windows package defaults stay scoped", () => {
+  const config = json("src-tauri/tauri.conf.json");
+  const windows = json("src-tauri/tauri.windows.conf.json").bundle;
+  const { csp } = config.app.security;
+  assert.equal(config.app.withGlobalTauri, false);
+  assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|ws:/);
+  for (const directive of ["frame-src", "frame-ancestors", "form-action", "base-uri", "object-src"]) {
+    assert.ok(csp.includes(`${directive} 'none'`), directive);
+  }
+  assert.equal(config.app.windows[0].create, false);
+  assert.equal(config.app.windows[0].dragDropEnabled, false);
+  assert.deepEqual(windows.targets, ["nsis"]);
+  assert.equal(windows.windows.nsis.installMode, "currentUser");
+  assert.equal(windows.windows.allowDowngrades, false);
+  assert.equal(config.bundle.windows.webviewInstallMode.type, "offlineInstaller");
+  assert.match(read(`src-tauri/${windows.windows.nsis.installerHooks}`), /StrCpy \$DeleteAppDataCheckboxState 0/);
+  assert.equal(config.version, json("package.json").version);
+  assert.match(read("src-tauri/Cargo.toml"), new RegExp(`version = "${config.version.replaceAll(".", "\\.")}"`));
+});
+
+function luminance(hex) {
+  const rgb = hex.match(/[\da-f]{2}/gi).map((channel) => parseInt(channel, 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+}
+
+test("core text and focus tokens meet WCAG contrast on both palettes", () => {
+  const css = read("src/styles.css");
+  const light = css.match(/:root\s*\{([^}]+)\}/)[1];
+  const dark = css.match(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/)[1];
+  for (const palette of [light, dark]) {
+    const colors = Object.fromEntries([...palette.matchAll(/--([\w-]+): (#\p{ASCII_Hex_Digit}{6});/gu)]
+      .map(([, name, hex]) => [name, luminance(hex)]));
+    for (const [fg, bg, required] of [
+      ["ink", "canvas", 4.5], ["ink", "raised", 4.5], ["muted", "surface", 4.5],
+      ["muted", "canvas", 4.5], ["accent", "surface", 4.5], ["on-accent", "accent", 4.5],
+      ["chrome-muted", "chrome", 4.5], ["error", "error-wash", 4.5], ["focus", "surface", 3],
+    ]) {
+      const ratio = (Math.max(colors[fg], colors[bg]) + 0.05) / (Math.min(colors[fg], colors[bg]) + 0.05);
+      assert.ok(ratio >= required, `${fg} against ${bg}: ${ratio.toFixed(2)}`);
+    }
+  }
+});
