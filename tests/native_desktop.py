@@ -91,7 +91,7 @@ def field(label, value):
     wait(lambda: js("""
       const [label, value] = arguments;
       const node = [...document.querySelectorAll('form label')].find(node =>
-        node.checkVisibility() && node.firstChild.textContent.trim() === label)?.querySelector('textarea,input');
+        node.checkVisibility() && (node.firstChild.textContent.trim() === label || node.textContent.trim() === label))?.querySelector('textarea,input');
       if (!node) return false;
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value').set.call(node, value);
       node.dispatchEvent(new Event('input', {bubbles: true}));

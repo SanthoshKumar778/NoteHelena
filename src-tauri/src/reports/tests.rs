@@ -193,12 +193,15 @@ fn goal_achievements_use_local_completion_dates_and_survive_reopening() {
     let mut request = custom("2024-03-02", "2024-02-29", "2024-02-29");
     request.time_zone = "America/Vancouver".into();
     let report = storage.activity_report(&request).unwrap();
-    assert_eq!(report.completed_goals, 1);
-    assert_eq!(report.trend[0].completed_goals, 1);
+    assert_eq!(report.goal_completion_events, 1);
+    assert_eq!(report.trend[0].goal_completion_events, 1);
     assert!(report.goals[0].completed);
     request.time_zone = "UTC".into();
     assert_eq!(
-        storage.activity_report(&request).unwrap().completed_goals,
+        storage
+            .activity_report(&request)
+            .unwrap()
+            .goal_completion_events,
         0
     );
     storage
@@ -206,9 +209,93 @@ fn goal_achievements_use_local_completion_dates_and_survive_reopening() {
         .unwrap();
     request.time_zone = "America/Vancouver".into();
     assert_eq!(
-        storage.activity_report(&request).unwrap().completed_goals,
+        storage
+            .activity_report(&request)
+            .unwrap()
+            .goal_completion_events,
         1
     );
+}
+
+#[test]
+fn reports_count_distinct_goal_identities_separately_from_events_after_deletion() {
+    let root = tempfile::tempdir().unwrap();
+    let mut storage = Storage::open(root.path()).unwrap();
+    let id = Uuid::new_v4().to_string();
+    let second = Uuid::new_v4().to_string();
+    let new_goal = |id: &str| GoalInput {
+        id: id.into(),
+        title: "Plan".into(),
+        description: String::new(),
+        target_date: None,
+        start_date: None,
+        category: String::new(),
+        milestones: vec![],
+    };
+    for id in [&id, &second] {
+        storage.create_goal(new_goal(id)).unwrap();
+        storage.set_goal_progress(id, None, true).unwrap();
+    }
+    storage.set_goal_progress(&id, None, false).unwrap();
+    storage.set_goal_progress(&id, None, true).unwrap();
+    let boundary = |date: &str| {
+        DateTime::parse_from_rfc3339(date)
+            .unwrap()
+            .timestamp_millis()
+    };
+    for (key, timestamp) in [
+        (1, "2024-02-29T08:00:00Z"),
+        (2, "2024-03-01T08:00:00Z"),
+        (3, "2024-03-01T07:59:59Z"),
+    ] {
+        storage
+            .connection
+            .execute(
+                "UPDATE goal_achievements SET occurred_at=?1 WHERE id=?2",
+                rusqlite::params![boundary(timestamp), key],
+            )
+            .unwrap();
+    }
+    storage.delete_goal(&id).unwrap();
+    storage.create_goal(new_goal(&id)).unwrap();
+    assert_eq!(storage.list_goals().unwrap().len(), 1);
+    let mut request = custom("2024-03-02", "2024-02-29", "2024-02-29");
+    request.time_zone = "America/Vancouver".into();
+    let report = storage.activity_report(&request).unwrap();
+    assert_eq!(
+        (
+            report.goal_completion_events,
+            report.distinct_completed_goals
+        ),
+        (2, 1)
+    );
+    assert_eq!(report.trend[0].goal_completion_events, 2);
+    let csv = fs::read_to_string(storage.export_activity_report(&request).unwrap()).unwrap();
+    assert!(csv.contains("\"Goal completion events\",\"2\""));
+    assert!(csv.contains("\"Distinct goals completed\",\"1\""));
+
+    request.selection = Selection::Custom {
+        start: "2024-02-29".into(),
+        end: "2024-03-01".into(),
+    };
+    let report = storage.activity_report(&request).unwrap();
+    assert_eq!(
+        (
+            report.goal_completion_events,
+            report.distinct_completed_goals
+        ),
+        (3, 2)
+    );
+    let large = storage
+        .activity_report(&custom("9998-12-31", "0002-01-01", "9998-12-31"))
+        .unwrap();
+    assert_eq!(
+        (large.goal_completion_events, large.distinct_completed_goals),
+        (3, 2)
+    );
+    assert!(large.trend.len() <= 40);
+    assert_eq!(large.trend[0].start, "0002-01-01");
+    assert_eq!(large.trend.last().unwrap().last_day, "9998-12-31");
 }
 
 #[test]

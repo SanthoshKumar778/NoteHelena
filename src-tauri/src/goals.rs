@@ -40,6 +40,7 @@ pub struct Goal {
     pub start_date: String,
     pub timing: Option<&'static str>,
     pub milestones: Vec<Milestone>,
+    pub updated_at: i64,
 }
 
 pub(crate) fn load_goals(
@@ -54,7 +55,7 @@ pub(crate) fn load_goals(
             ORDER BY (status = 'archived'), (status = 'completed'), updated_at DESC, id LIMIT ?1
          )
          SELECT g.id, g.title, g.description, g.target_date, g.status,
-                m.id, m.label, m.completed_at IS NOT NULL, g.progress, g.category, g.start_date
+                m.id, m.label, m.completed_at IS NOT NULL, g.progress, g.category, g.start_date, g.updated_at
          FROM selected g LEFT JOIN goal_milestones m ON m.goal_id = g.id
          ORDER BY (g.status = 'archived'), (g.status = 'completed'), g.updated_at DESC, g.id, m.position",
     )?;
@@ -77,6 +78,7 @@ pub(crate) fn load_goals(
                 category: row.get(9)?,
                 start_date: row.get(10)?,
                 timing,
+                updated_at: row.get(11)?,
                 milestones: Vec::new(),
             });
         }
@@ -95,9 +97,15 @@ pub(crate) fn load_goals(
     Ok(goals)
 }
 
-pub(crate) fn completed_goal_times(connection: &Connection) -> rusqlite::Result<Vec<i64>> {
-    let mut query = connection.prepare_cached("SELECT occurred_at FROM goal_achievements")?;
-    let rows = query.query_map([], |row| row.get(0))?;
+pub(crate) fn completion_events(
+    connection: &Connection,
+    from: i64,
+    until: i64,
+) -> rusqlite::Result<Vec<(String, i64)>> {
+    let mut query = connection.prepare_cached(
+        "SELECT goal_id, occurred_at FROM goal_achievements WHERE occurred_at >= ?1 AND occurred_at < ?2",
+    )?;
+    let rows = query.query_map(params![from, until], |row| Ok((row.get(0)?, row.get(1)?)))?;
     rows.collect()
 }
 
@@ -145,6 +153,80 @@ pub struct GoalUpdate {
     pub target_date: Option<String>,
     pub status: GoalStatus,
     pub progress: u8,
+    pub milestone_edit: Option<MilestoneEdit>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MilestoneEdit {
+    expected_updated_at: i64,
+    rows: Vec<MilestoneDraft>,
+    confirm_removal: bool,
+}
+
+#[derive(Deserialize)]
+struct MilestoneDraft {
+    id: Option<String>,
+    label: String,
+}
+
+fn edit_milestones(
+    connection: &Connection,
+    id: &str,
+    edit: MilestoneEdit,
+) -> Result<(), ProductivityError> {
+    let revision: Option<i64> = connection
+        .query_row("SELECT updated_at FROM goals WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if revision != Some(edit.expected_updated_at) {
+        return Err(ProductivityError::Invalid(
+            "This goal changed. Reopen the latest version before editing its milestones.",
+        ));
+    }
+    if edit.rows.len() > 20
+        || edit
+            .rows
+            .iter()
+            .any(|row| !valid_text(row.label.trim(), 1, 160))
+    {
+        return Err(ProductivityError::Invalid(
+            "Enter up to 20 milestones, each with 1–160 characters.",
+        ));
+    }
+    let mut query =
+        connection.prepare("SELECT id, completed_at FROM goal_milestones WHERE goal_id = ?1")?;
+    let mut retained = query
+        .query_map([id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?))
+        })?
+        .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
+    let mut rows = Vec::with_capacity(edit.rows.len());
+    for row in edit.rows {
+        let (key, completed_at) = match row.id {
+            Some(key) => {
+                let key = uuid(&key)?;
+                let completed_at = retained.remove(&key).ok_or(ProductivityError::Invalid(
+                    "Each existing milestone must belong to this goal and appear only once.",
+                ))?;
+                (key, completed_at)
+            }
+            None => (Uuid::new_v4().to_string(), None),
+        };
+        rows.push((key, row.label, completed_at));
+    }
+    if !retained.is_empty() && !edit.confirm_removal {
+        return Err(ProductivityError::Invalid(
+            "Confirm the milestone removals before saving.",
+        ));
+    }
+    connection.execute("DELETE FROM goal_milestones WHERE goal_id = ?1", [id])?;
+    let mut insert = connection.prepare("INSERT INTO goal_milestones (id, goal_id, label, position, completed_at) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+    for (position, (key, label, completed_at)) in rows.into_iter().enumerate() {
+        insert.execute(params![key, id, label.trim(), position, completed_at])?;
+    }
+    Ok(())
 }
 
 fn goal_fields(
@@ -187,7 +269,7 @@ fn write_progress(
         )
         .optional()?
         .ok_or(ProductivityError::Missing("This goal no longer exists."))?;
-    connection.execute("UPDATE goals SET status = ?1, progress = ?2, updated_at = max(updated_at, ?3) WHERE id = ?4",
+    connection.execute("UPDATE goals SET status = ?1, progress = ?2, updated_at = max(updated_at + 1, ?3) WHERE id = ?4",
         params![status, progress, now, id])?;
     if status == "completed" && previous != "completed" {
         // Restoring a completed archived goal preserves its existing achievement.
@@ -247,7 +329,9 @@ impl Storage {
         let transaction = self.connection.transaction()?;
         let inserted = transaction.execute(
             "INSERT INTO goals (id,title,description,category,status,progress,start_date,target_date,created_at,updated_at)
-             VALUES (?1,?2,?3,?4,'not_started',0,?5,?6,?7,?7) ON CONFLICT(id) DO NOTHING",
+             SELECT ?1,?2,?3,?4,'not_started',0,?5,?6,?7,?7
+             WHERE NOT EXISTS (SELECT 1 FROM goal_achievements WHERE goal_id = ?1)
+             ON CONFLICT(id) DO NOTHING",
             params![id, title, description, category, start, input.target_date, now],
         )?;
         if inserted != 0 {
@@ -294,6 +378,9 @@ impl Storage {
             GoalStatus::Archived => ("archived", input.progress),
         };
         let transaction = self.connection.transaction()?;
+        if let Some(edit) = input.milestone_edit {
+            edit_milestones(&transaction, &id, edit)?;
+        }
         write_progress(
             &transaction,
             &id,
@@ -420,6 +507,7 @@ mod tests {
             target_date: Some("2025-01-15".into()),
             status,
             progress,
+            milestone_edit: None,
         };
         storage
             .update_goal(edit(GoalStatus::InProgress, 35))
@@ -463,8 +551,78 @@ mod tests {
         storage.delete_goal(&id).unwrap();
         assert!(
             storage.list_goals().unwrap().is_empty()
-                && storage.goal_achievements(&id).unwrap().is_empty()
+                && storage.goal_achievements(&id).unwrap().len() == 2
         );
+    }
+
+    #[test]
+    fn milestone_edit_is_atomic_preserves_completion_and_rejects_stale_or_unconfirmed_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut storage = Storage::open(root.path()).unwrap();
+        let id = Uuid::new_v4().to_string();
+        storage
+            .create_goal(input(&id, vec!["One".into(), "Two".into(), "Three".into()]))
+            .unwrap();
+        let goal = storage.list_goals().unwrap().remove(0);
+        let ids: Vec<_> = goal.milestones.into_iter().map(|row| row.id).collect();
+        storage.set_goal_progress(&id, Some(&ids[0]), true).unwrap();
+        let current = storage.list_goals().unwrap().remove(0);
+        let change = |revision, confirmed| GoalUpdate {
+            id: id.clone(),
+            title: "Updated".into(),
+            description: String::new(),
+            category: String::new(),
+            start_date: "2025-01-01".into(),
+            target_date: None,
+            status: GoalStatus::InProgress,
+            progress: 33,
+            milestone_edit: Some(MilestoneEdit {
+                expected_updated_at: revision,
+                confirm_removal: confirmed,
+                rows: vec![
+                    MilestoneDraft {
+                        id: Some(ids[2].clone()),
+                        label: "Moved".into(),
+                    },
+                    MilestoneDraft {
+                        id: Some(ids[0].clone()),
+                        label: "Renamed".into(),
+                    },
+                    MilestoneDraft {
+                        id: None,
+                        label: "New".into(),
+                    },
+                ],
+            }),
+        };
+        assert!(storage.update_goal(change(goal.updated_at, true)).is_err());
+        assert!(storage
+            .update_goal(change(current.updated_at, false))
+            .is_err());
+        assert_eq!(storage.list_goals().unwrap()[0].milestones[1].id, ids[1]);
+        let mut invalid = change(current.updated_at, true);
+        invalid.milestone_edit.as_mut().unwrap().rows[2].id = Some(ids[0].clone());
+        assert!(storage.update_goal(invalid).is_err());
+
+        storage
+            .update_goal(change(current.updated_at, true))
+            .unwrap();
+        storage.close().unwrap();
+        let storage = Storage::open(root.path()).unwrap();
+        let result = storage.list_goals().unwrap().remove(0);
+        assert_eq!(
+            result
+                .milestones
+                .iter()
+                .map(|row| row.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Moved", "Renamed", "New"]
+        );
+        assert_eq!(result.milestones[0].id, ids[2]);
+        assert_eq!(result.milestones[1].id, ids[0]);
+        assert!(result.milestones[1].completed && !result.milestones[2].completed);
+        assert_eq!(result.progress, 33);
+        assert!(storage.goal_achievements(&id).unwrap().is_empty());
     }
 
     #[test]

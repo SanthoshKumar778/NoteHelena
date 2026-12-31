@@ -6,7 +6,7 @@ use crate::{
     dashboard::{
         category_counts, comparison_ranges, daily_counts, sum, CategoryCounts, Counts, Grain, Range,
     },
-    goals::{completed_goal_times, load_goals, Goal},
+    goals::{completion_events, load_goals, Goal},
     local_date::parse_local_date,
     productivity_error::ProductivityError,
     storage::Storage,
@@ -14,7 +14,7 @@ use crate::{
 use chrono::{DateTime, Datelike, Days, NaiveDate};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 type DailyCounts = BTreeMap<NaiveDate, Counts>;
 
@@ -51,7 +51,7 @@ struct Bucket {
     start: String,
     last_day: String,
     counts: Counts,
-    completed_goals: u64,
+    goal_completion_events: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,7 +78,8 @@ pub struct ActivityReport {
     categories: Vec<CategoryCounts>,
     weekdays: Vec<WeekdayPattern>,
     productive_days: Vec<ProductiveDay>,
-    completed_goals: u64,
+    goal_completion_events: u64,
+    distinct_completed_goals: usize,
     goals: Vec<Goal>,
 }
 
@@ -190,7 +191,7 @@ fn sparse_summary(range: Range, daily: &DailyCounts, grain: Grain) -> Vec<Bucket
                 .unwrap()
                 .to_string(),
             counts,
-            completed_goals: 0,
+            goal_completion_events: 0,
         })
         .collect()
 }
@@ -217,7 +218,7 @@ fn trend(range: Range, daily: &DailyCounts, goals: &BTreeMap<NaiveDate, u64>) ->
             start: start.to_string(),
             last_day: (end - Days::new(1)).to_string(),
             counts: sum(daily.range(start..end).map(|(_, counts)| *counts)),
-            completed_goals: goals.range(start..end).map(|(_, count)| count).sum(),
+            goal_completion_events: goals.range(start..end).map(|(_, count)| count).sum(),
         });
         start = end;
     }
@@ -242,13 +243,25 @@ impl Storage {
         let categories = category_counts(&connection, range)?;
         let goals = load_goals(&connection, 6, report_date(&request.today)?, false)?;
         let mut goal_days = BTreeMap::<NaiveDate, u64>::new();
-        for timestamp in completed_goal_times(&connection)? {
+        let utc_midnight = |day: NaiveDate| {
+            day.and_hms_opt(0, 0, 0)
+                .unwrap()
+                .and_utc()
+                .timestamp_millis()
+        };
+        // All IANA offsets fit within a day. Filter again using the actual local date,
+        // including zones with skipped days or shifted midnight.
+        let from = utc_midnight(range.start - Days::new(1));
+        let until = utc_midnight(range.end + Days::new(1));
+        let mut completed_ids = HashSet::new();
+        for (id, timestamp) in completion_events(&connection, from, until)? {
             let Some(date) = DateTime::from_timestamp_millis(timestamp) else {
                 continue;
             };
             let local = date.with_timezone(&zone).date_naive();
             if local >= range.start && local < range.end {
                 *goal_days.entry(local).or_default() += 1;
+                completed_ids.insert(id);
             }
         }
         connection.commit()?;
@@ -274,7 +287,8 @@ impl Storage {
                     counts: *counts,
                 })
                 .collect(),
-            completed_goals: goal_days.values().sum(),
+            goal_completion_events: goal_days.values().sum(),
+            distinct_completed_goals: completed_ids.len(),
             goals,
         })
     }

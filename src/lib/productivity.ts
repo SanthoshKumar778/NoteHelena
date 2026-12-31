@@ -22,10 +22,11 @@ export type Goal = {
   progress: number;
   timing: "overdue" | "upcoming" | null;
   completed: boolean;
+  updatedAt: number;
   milestones: Milestone[];
 };
 
-export type GoalInput = Omit<Goal, "completed" | "milestones" | "status" | "progress" | "timing"> & { milestones: string[] };
+export type GoalInput = Omit<Goal, "completed" | "milestones" | "status" | "progress" | "timing" | "updatedAt"> & { milestones: string[] };
 
 export type DashboardOverview = {
   today: Counts;
@@ -69,7 +70,13 @@ export function setGoalProgress(goalId: string, milestoneId: string | null, comp
   return productivityCommand<void>("set_goal_progress", { goalId, milestoneId, completed });
 }
 
-export function updateGoal(input: Omit<Goal, "completed" | "milestones" | "timing">) {
+export function updateGoal(input: Omit<Goal, "completed" | "milestones" | "timing" | "updatedAt"> & {
+  milestoneEdit: {
+    expectedUpdatedAt: number;
+    rows: { id: string | null; label: string }[];
+    confirmRemoval: boolean;
+  };
+}) {
   return productivityCommand<void>("update_goal", { input });
 }
 

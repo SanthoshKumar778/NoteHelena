@@ -19,7 +19,7 @@ export type ReportBucket = {
   start: string;
   lastDay: string;
   counts: Counts;
-  completedGoals: number;
+  goalCompletionEvents: number;
 };
 export type ActivityReport = {
   current: ReportPeriod;
@@ -30,7 +30,8 @@ export type ActivityReport = {
   categories: CategoryCounts[];
   weekdays: { weekday: number; occurrences: number; counts: Counts }[];
   productiveDays: { date: string; counts: Counts }[];
-  completedGoals: number;
+  goalCompletionEvents: number;
+  distinctCompletedGoals: number;
   goals: Goal[];
 };
 

@@ -59,7 +59,7 @@ function Start-And-Close-App([string]$DataRoot) {
 
 Install-App $PreviousInstaller
 $oldDatabase = Start-And-Close-App $legacy
-node $fixture seed $oldDatabase
+node $fixture seed $oldDatabase 5
 if ($LASTEXITCODE) { throw 'Could not seed the Phase 8 profile.' }
 
 Install-App $CurrentInstaller

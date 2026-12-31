@@ -131,7 +131,12 @@ export function ReportView({ report, request }: { report: ActivityReport; reques
     { label: "Pending", value: current.counts.pending },
     { label: "Completion rate", value: formatRate(current.completionRate) },
   ];
-  const chartBuckets = grouping === "trend" ? report.trend : report[grouping].slice(-18);
+  const bucketLimit = 18;
+  const chartBuckets = grouping === "trend" ? report.trend : report[grouping].slice(-bucketLimit);
+  const truncated = grouping !== "trend" && report[grouping].length > bucketLimit;
+  const chartPeriod = chartBuckets.length ? formatPeriod({
+    start: chartBuckets[0].start, lastDay: chartBuckets[chartBuckets.length - 1].lastDay,
+  }) : null;
   return (
     <div className="space-y-7">
       <section aria-labelledby="report-heading">
@@ -164,10 +169,13 @@ export function ReportView({ report, request }: { report: ActivityReport; reques
                 ))}
               </div>
             </div>
-            {grouping !== "trend" && (
-              <p className="text-xs text-muted">{report[grouping].length > 18 ?
-                (grouping === "weekly" ? "Latest 18 weeks with activity" : "Latest 18 months with activity") :
-                (grouping === "weekly" ? "Weeks with recorded activity" : "Months with recorded activity")}</p>
+            {grouping === "trend" ? (
+              <p className="text-xs text-muted">Full selected period. Longer ranges use wider time buckets.</p>
+            ) : chartPeriod && (
+              <p className="text-xs text-muted">
+                {truncated ? `Latest ${bucketLimit}` : "All"} {grouping === "weekly" ? "weeks" : "months"} with recorded activity · {chartPeriod}
+                {truncated && ". The tables and CSV cover the full selected period."}
+              </p>
             )}
             <ActivityTrend buckets={chartBuckets} summarized={grouping !== "trend"} />
             <CountsTable title="Trend counts" buckets={report.trend} />
@@ -205,11 +213,15 @@ export function ReportView({ report, request }: { report: ActivityReport; reques
             <Panel aria-labelledby="goal-achievements" className="space-y-3 p-4">
               <h3 id="goal-achievements" className="section-title">Achievements in this period</h3>
               <GoalAchievements buckets={report.trend} />
-              {report.completedGoals > 0 && <p className="text-sm text-muted">{report.completedGoals} {report.completedGoals === 1 ? "goal recorded" : "goals recorded"} as completed</p>}
-              <p className="text-xs text-muted">Based on recorded goal completion events.</p>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div><dt>Completion events</dt><dd>{report.goalCompletionEvents}</dd></div>
+                <div><dt>Distinct goals completed</dt><dd>{report.distinctCompletedGoals}</dd></div>
+              </dl>
+              <p className="text-xs text-muted">A goal can be completed more than once. The chart counts each event.</p>
             </Panel>
             <Panel aria-labelledby="report-goal-progress" className="space-y-3 p-4">
-              <h3 id="report-goal-progress" className="section-title">Current progress</h3>
+              <h3 id="report-goal-progress" className="section-title">Current goal progress</h3>
+              <p className="text-xs text-muted">Preview of up to six goals using their current status and progress.</p>
               <GoalProgressChart goals={report.goals} />
               {report.goals.length > 0 && (
                 <details className="chart-details border-t border-rule pt-3 text-sm">

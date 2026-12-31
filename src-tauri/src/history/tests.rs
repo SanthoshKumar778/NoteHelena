@@ -275,7 +275,7 @@ fn backs_up_schema_four_and_indexes_older_records() {
     prior.close().unwrap();
 
     let storage = Storage::open(root.path()).unwrap();
-    assert_eq!(storage.schema_version().unwrap(), 5);
+    assert_eq!(storage.schema_version().unwrap(), 6);
     assert_eq!(
         titles(&storage, filter("keyword legacy")),
         ["Legacy activity"]

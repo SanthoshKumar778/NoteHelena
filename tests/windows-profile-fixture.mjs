@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 
-const [, , action, path] = process.argv;
+const [, , action, path, version = "6"] = process.argv;
 const db = new DatabaseSync(path, { readOnly: action !== "seed" });
 const id = "4439cdd5-22a2-4c19-a22a-2155042bdc98";
 const title = "Windows installation test activity";
 
 try {
-  assert.equal(db.prepare("PRAGMA user_version").get().user_version, 5);
+  assert.equal(db.prepare("PRAGMA user_version").get().user_version, Number(version));
   assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
   if (action === "seed") {
     db.prepare(`INSERT INTO calendar_events

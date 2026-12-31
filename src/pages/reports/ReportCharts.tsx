@@ -36,7 +36,7 @@ function points(buckets: ReportBucket[]) {
       recorded: recorded(bucket.counts),
       completed: bucket.counts.completed,
       pending: bucket.counts.pending,
-      achievements: bucket.completedGoals,
+      achievements: bucket.goalCompletionEvents,
     };
   });
 }
@@ -113,7 +113,7 @@ export function GoalAchievements({ buckets }: { buckets: ReportBucket[] }) {
           <XAxis dataKey="date" tick={tick} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={14} />
           <YAxis width={32} allowDecimals={false} tick={tick} axisLine={false} tickLine={false} />
           <Tooltip labelFormatter={(_, entries) => entries[0]?.payload?.period ?? ""} contentStyle={tooltip} cursor={cursor} itemStyle={{ color: "var(--ink)" }} />
-          <Bar dataKey="achievements" name="Completed goals" fill="var(--chart-1)" maxBarSize={32} isAnimationActive={false} />
+          <Bar dataKey="achievements" name="Goal completion events" fill="var(--chart-1)" maxBarSize={32} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>

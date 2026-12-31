@@ -114,10 +114,34 @@ fn write_report(writer: &mut impl Write, report: &ActivityReport) -> io::Result<
             )?;
         }
     }
+    for (label, count) in [
+        (
+            "Goal completion events",
+            report.goal_completion_events.to_string(),
+        ),
+        (
+            "Distinct goals completed",
+            report.distinct_completed_goals.to_string(),
+        ),
+    ] {
+        write_row(
+            writer,
+            &[
+                "Goal summary",
+                &report.current.start,
+                &report.current.last_day,
+                label,
+                &count,
+                "",
+                "",
+                "",
+            ],
+        )?;
+    }
     for bucket in report
         .trend
         .iter()
-        .filter(|bucket| bucket.completed_goals > 0)
+        .filter(|bucket| bucket.goal_completion_events > 0)
     {
         write_row(
             writer,
@@ -125,9 +149,9 @@ fn write_report(writer: &mut impl Write, report: &ActivityReport) -> io::Result<
                 "Goal achievements",
                 &bucket.start,
                 &bucket.last_day,
-                "Completed goals",
-                &bucket.completed_goals.to_string(),
-                &bucket.completed_goals.to_string(),
+                "Goal completion events",
+                &bucket.goal_completion_events.to_string(),
+                &bucket.goal_completion_events.to_string(),
                 "",
                 "",
             ],

@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/003_goals.sql"),
     include_str!("../migrations/004_goals_habits.sql"),
     include_str!("../migrations/005_activity_search.sql"),
+    include_str!("../migrations/006_product_lifecycle.sql"),
 ];
 
 type StorageResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -468,7 +469,7 @@ mod tests {
         assert!(root.path().join("backups").is_dir());
         assert!(root.path().join("exports").is_dir());
         assert!(profile.join("notehelena.sqlite3").is_file());
-        assert_eq!(storage.schema_version().unwrap(), 5);
+        assert_eq!(storage.schema_version().unwrap(), 6);
         for (pragma, expected) in [("foreign_keys", 1), ("synchronous", 2)] {
             let value: i32 = storage
                 .connection
@@ -512,7 +513,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(data, "42");
-        assert_eq!(reopened.schema_version().unwrap(), 5);
+        assert_eq!(reopened.schema_version().unwrap(), 6);
     }
 
     #[test]
@@ -534,7 +535,7 @@ mod tests {
         drop(old);
 
         let storage = Storage::open(root.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 5);
+        assert_eq!(storage.schema_version().unwrap(), 6);
         let backups = root.path().join("backups");
         let backup = fs::read_dir(&backups)
             .unwrap()
@@ -579,7 +580,7 @@ mod tests {
             VALUES ('fixture', 'Previous entry', '', '2024-02-29', '', 1, '2024-02-29', '2024-03-01', 1, 1)", []).unwrap();
         drop(old);
         let storage = Storage::open(root.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 5);
+        assert_eq!(storage.schema_version().unwrap(), 6);
         assert_eq!(
             storage
                 .list_activities("2024-02-29", "2024-03-01")
@@ -633,7 +634,7 @@ mod tests {
         drop(old);
         let storage = Storage::open(root.path()).unwrap();
         let goals = storage.list_goals().unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 5);
+        assert_eq!(storage.schema_version().unwrap(), 6);
         assert!(goals[0].completed && goals[0].milestones[0].completed);
         assert_eq!(goals[0].progress, 100);
         assert_eq!(storage.goal_achievements(&goal).unwrap(), [1735776000000]);
@@ -650,6 +651,89 @@ mod tests {
             .unwrap()
             .exists([])
             .unwrap());
+    }
+
+    #[test]
+    fn v5_preserves_goal_achievements_and_correction_of_off_schedule_logs() {
+        use crate::habits::LogStatus;
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4().to_string();
+        let profile = root.path().join("profiles").join(&id);
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(root.path().join("active-profile"), id).unwrap();
+        let old = Connection::open(profile.join("notehelena.sqlite3")).unwrap();
+        for sql in &MIGRATIONS[..5] {
+            old.execute_batch(sql).unwrap();
+        }
+        old.pragma_update(None, "user_version", 5).unwrap();
+        let goal = Uuid::new_v4().to_string();
+        let habit = Uuid::new_v4().to_string();
+        old.execute(
+            "INSERT INTO goals VALUES (?1,'Goal','','','completed',100,'2024-01-01',NULL,1,1)",
+            [&goal],
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO goal_achievements VALUES (19,?1,1704153600000)",
+            [&goal],
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO habits VALUES (?1,'Habit','','','2024-01-01')",
+            [&habit],
+        )
+        .unwrap();
+        old.execute("INSERT INTO habit_schedule_revisions VALUES (?1,'2024-01-01','daily',127,0), (?1,'2024-01-02','daily',127,1)", [&habit]).unwrap();
+        old.execute("INSERT INTO habit_completions VALUES (?1,'2024-01-01','completed'), (?1,'2024-01-02','completed')", [&habit]).unwrap();
+        drop(old);
+
+        let mut storage = Storage::open(root.path()).unwrap();
+        assert!(fs::read_dir(root.path().join("backups"))
+            .unwrap()
+            .any(|entry| entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("pre-schema-6-")));
+        storage.delete_goal(&goal).unwrap();
+        assert_eq!(storage.goal_achievements(&goal).unwrap(), [1704153600000]);
+        storage
+            .set_habit_log(&habit, "2024-01-02", "2024-01-03", None)
+            .unwrap();
+        storage
+            .set_habit_log(&habit, "2024-01-02", "2024-01-03", Some(LogStatus::Missed))
+            .unwrap();
+        assert!(storage
+            .set_habit_log(
+                &habit,
+                "2024-01-03",
+                "2024-01-03",
+                Some(LogStatus::Completed)
+            )
+            .is_err());
+        storage.close().unwrap();
+
+        let storage = Storage::open(root.path()).unwrap();
+        assert_eq!(storage.goal_achievements(&goal).unwrap(), [1704153600000]);
+        let mut logs = storage
+            .connection
+            .prepare("SELECT local_date,status FROM habit_completions ORDER BY local_date")
+            .unwrap();
+        let states = logs
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            states,
+            [
+                ("2024-01-01".into(), "completed".into()),
+                ("2024-01-02".into(), "missed".into())
+            ]
+        );
+        verify_snapshot(&storage.connection, 6).unwrap();
     }
 
     #[test]

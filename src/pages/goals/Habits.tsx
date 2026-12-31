@@ -41,13 +41,13 @@ function History({ habit, today, revision, onChange }: { habit: Habit; today: st
       <ProductivityContent {...query}>
         {(days) => {
           const day = days.find((day) => day.date === selected);
-          const canLog = !!day && day.date <= today && (day.scheduled || !!day.status);
+          const canLog = !!day && day.date <= today && (day.scheduled || day.legacyLogDate);
           return <>
             <div className="grid grid-cols-7 gap-1">
               {weekdays.map((day) => <span key={day} className="text-center text-xs text-muted">{day}</span>)}
               {Array.from({ length: month.leading }, (_, i) => <span key={i} />)}
-              {days.map(({ date, status, scheduled }) => <button key={date} type="button"
-                aria-label={`${formatDate(date)}, ${status ?? (scheduled ? "scheduled" : "not scheduled")}`}
+              {days.map(({ date, status, scheduled, legacyLogDate }) => <button key={date} type="button"
+                aria-label={`${formatDate(date)}, ${status ?? (scheduled ? "scheduled" : legacyLogDate ? "historical log date" : "not scheduled")}`}
                 aria-current={date === today ? "date" : undefined} aria-pressed={date === selected}
                 onClick={() => setSelected(date)} className="calendar-day min-h-10 text-xs">
                 {Number(date.slice(-2))}
@@ -57,7 +57,7 @@ function History({ habit, today, revision, onChange }: { habit: Habit; today: st
             </div>
             <p className="text-xs text-muted">✓ Completed · × Missed · · Scheduled</p>
             {day && <div className="space-y-2 border-t border-rule pt-2">
-              <p className="text-sm font-medium">{formatDate(selected)} · {day.status ?? (day.scheduled ? "Scheduled" : "Not scheduled")}</p>
+              <p className="text-sm font-medium">{formatDate(selected)} · {day.status ?? (day.scheduled ? "Scheduled" : day.legacyLogDate ? "Historical log date" : "Not scheduled")}</p>
               {canLog && <div className="flex flex-wrap gap-1.5">
                 <Button disabled={busy || day.status === "completed"} onClick={() => { void run(() => setHabitLog(habit.id, selected, today, "completed")); }}>Mark complete</Button>
                 <Button disabled={busy || day.status === "missed"} onClick={() => { void run(() => setHabitLog(habit.id, selected, today, "missed")); }}>Mark missed</Button>
@@ -101,12 +101,15 @@ export function Habits({ today, revision, onChange }: { today: string; revision:
               <li key={habit.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-semibold wrap-anywhere">{habit.name}</h3>
-                  {habit.paused && <Badge>Paused</Badge>}
+                  {habit.pausedToday && <Badge>Paused</Badge>}
                 </div>
                 <p className="text-xs text-muted">
                   {habit.category && <>{habit.category} · </>}
                   {habit.frequency === "daily" ? "Daily" : `${habit.frequency === "weekly" ? "Weekly" : "Selected days"} · ${habit.days.map((day) => weekdays[day]).join(", ")}`}
                 </p>
+                {habit.scheduleChangeDate && <p className="text-xs text-muted">
+                  {habit.paused ? "Paused from" : "Schedule applies from"} {formatDate(habit.scheduleChangeDate)}
+                </p>}
                 {habit.description && <p className="whitespace-pre-wrap text-sm text-muted wrap-anywhere">{habit.description}</p>}
                 <dl className="grid grid-cols-2 gap-2 border-y border-rule py-2 text-sm">
                   <div><dt className="text-muted">Current streak</dt><dd className="font-semibold">{habit.currentStreak}</dd></div>
@@ -119,7 +122,7 @@ export function Habits({ today, revision, onChange }: { today: string; revision:
                   <Button variant="ghost" disabled={updating} onClick={() => setConfirm(habit.id)}>Delete habit</Button>
                 </div>
                 {confirm === habit.id && <div className="inline-alert flex flex-wrap items-center gap-2" role="group" aria-label="Confirm habit deletion">
-                  <p className="grow">Delete this habit and its log history?</p>
+                  <p className="grow">Permanently delete this habit and all its logs? Pause it to keep its history.</p>
                   <Button variant="danger" disabled={updating} onClick={async () => { if (await run(() => deleteHabit(habit.id))) { setConfirm(undefined); if (editing?.id === habit.id) closeForm(); } }}>Confirm delete habit</Button>
                   <Button disabled={updating} onClick={() => setConfirm(undefined)}>Cancel</Button>
                 </div>}

@@ -74,7 +74,7 @@ export function GoalManagement({ revision, onChange }: { revision: number; onCha
                 </div>
                 {history === goal.id && <Achievements id={goal.id} revision={revision} />}
                 {confirm === goal.id && <div className="inline-alert flex flex-wrap items-center gap-2" role="group" aria-label="Confirm goal deletion">
-                  <p className="grow">Delete this goal, its milestones and completion history?</p>
+                  <p className="grow">Delete this goal and its milestones? Recorded goal completions stay in Analytics. To keep the goal and its history view, set its status to Archived.</p>
                   <Button variant="danger" disabled={updating} onClick={async () => { if (await run(() => deleteGoal(goal.id))) { setConfirm(undefined); if (editing?.id === goal.id) closeForm(); } }}>Confirm delete goal</Button>
                   <Button disabled={updating} onClick={() => setConfirm(undefined)}>Cancel</Button>
                 </div>}

@@ -39,7 +39,7 @@ export function HabitForm({ habit, today, onSaved, onCancel }: { habit?: Habit; 
               required={frequency === "weekly"} defaultChecked={habit?.frequency === frequency && habit.days.includes(index)} /> {day}
           </label>)}
         </fieldset>}
-        {habit && <p className="text-xs text-muted">Schedule changes apply from today. Earlier dates retain their schedules.</p>}
+        {habit && <p className="text-xs text-muted">Schedule changes start tomorrow. Today and earlier dates keep their schedules.</p>}
       </fieldset>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Save habit"}</Button>

@@ -17,4 +17,4 @@ Each phase ends with its exit check and an update to [CHECKPOINT.md](CHECKPOINT.
 
 Keep production data local from the first persistence work. Use disposable profiles during development until backup and restore pass their exit checks.
 
-Attachment import and reference management and a separate activity audit remain in the backlog for a later approved phase.
+Standalone daily notes, activity attachment management, a separate audit log, and a reporting time-zone preference remain outside the shipped scope. Any future work on these needs explicit product and schema decisions.

@@ -40,3 +40,14 @@ dbus-run-session -- bash tests/native-desktop.sh backup_recovery_native.py
 ```
 
 The native test corrupts catalog and pointer files in a temporary application profile and exercises Settings through a failed activation and successful recovery. It compares source ZIP and original profile bytes and checks the restored SQLite values. Rust fixtures cover a missing or corrupt active database, partial or invalid archives, quarantine, retention suspension, pointer rollback and file permission failures. The Windows-only exclusive file lock regression runs in the Windows Rust suite. Native Windows ACL, restart and WebView2 recovery acceptance require a Windows environment.
+
+## Product consistency regression
+
+Run the production frontend tests, the Rust suite, and the packaged desktop checks with the existing Linux prerequisites.
+
+```sh
+dbus-run-session -- bash tests/native-desktop.sh product_lifecycle_native.py
+dbus-run-session -- bash tests/native-desktop.sh backup_recovery_native.py
+```
+
+The frontend suite checks the documented table list against SQLite after the numbered migrations. The Rust tests cover a schema 5 upgrade, reporting presets and custom boundaries, repeated goal completions and CSV counts, milestone edits with stale revision and removal checks, and schedule changes around midnight. The desktop tests check committed milestone rows, Analytics after goal deletion, the chart-only bucket cap, dashboard habit completion, historical correction, and schema 6 archive recovery.

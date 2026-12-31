@@ -5,11 +5,11 @@ use crate::{
     storage::Storage,
 };
 use chrono::{Datelike, Days, Months, NaiveDate};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Frequency {
     Daily,
@@ -67,15 +67,19 @@ pub struct Habit {
     pub days: Vec<u8>,
     pub paused: bool,
     pub due_today: bool,
+    pub schedule_change_date: Option<String>,
+    pub paused_today: bool,
     pub today_status: Option<LogStatus>,
     pub current_streak: usize,
     pub longest_streak: usize,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HabitDay {
     date: String,
     scheduled: bool,
+    legacy_log_date: bool,
     status: Option<LogStatus>,
 }
 
@@ -220,6 +224,46 @@ fn write_revision(connection: &Connection, id: &str, value: Revision) -> rusqlit
     Ok(())
 }
 
+fn next_day(today: NaiveDate) -> Option<NaiveDate> {
+    today.succ_opt().filter(|day| day.year() <= 9999)
+}
+
+fn edit_schedule(
+    connection: &Connection,
+    id: &str,
+    today: NaiveDate,
+    edit: impl FnOnce(Revision) -> Revision,
+) -> Result<(), ProductivityError> {
+    let schedule = schedule(connection, id)?;
+    let current = revision(&schedule, today).ok_or(ProductivityError::Missing(
+        "This habit no longer exists for the selected date.",
+    ))?;
+    let tomorrow = next_day(today).ok_or(ProductivityError::Invalid(
+        "No later habit date is supported.",
+    ))?;
+    let planned = revision(&schedule, tomorrow).unwrap_or(current);
+    let requested = edit(planned);
+    if requested.frequency == current.frequency
+        && requested.days == current.days
+        && requested.paused == current.paused
+    {
+        connection.execute(
+            "DELETE FROM habit_schedule_revisions WHERE habit_id=?1 AND effective_date=?2",
+            params![id, tomorrow.to_string()],
+        )?;
+    } else {
+        write_revision(
+            connection,
+            id,
+            Revision {
+                start: tomorrow,
+                ..requested
+            },
+        )?;
+    }
+    Ok(())
+}
+
 impl Storage {
     pub fn list_habits(&self, today: &str) -> Result<Vec<Habit>, ProductivityError> {
         let today = date(today)?;
@@ -230,9 +274,12 @@ impl Storage {
             let id: String = row.get(0)?;
             let start: String = row.get(4)?;
             let schedule = schedule(&self.connection, &id)?;
-            let selected = revision(&schedule, today)
+            let effective = revision(&schedule, today)
                 .or_else(|| schedule.first().copied())
                 .ok_or(rusqlite::Error::InvalidQuery)?;
+            let selected = next_day(today)
+                .and_then(|day| revision(&schedule, day))
+                .unwrap_or(effective);
             let logs = logs(&self.connection, &id, date(&start)?, today)?;
             let (current_streak, longest_streak) = streaks(&schedule, &logs, today);
             let today_status = logs.get(&today).copied();
@@ -247,6 +294,8 @@ impl Storage {
                     .filter(|day| selected.days & (1 << day) != 0)
                     .collect(),
                 paused: selected.paused,
+                paused_today: effective.paused,
+                schedule_change_date: (selected.start > today).then(|| selected.start.to_string()),
                 due_today: scheduled(&schedule, today) || today_status.is_some(),
                 today_status,
                 current_streak,
@@ -298,25 +347,15 @@ impl Storage {
                 )?;
             }
         } else {
-            let previous = revision(&schedule(&transaction, &id)?, today).ok_or(
-                ProductivityError::Missing("This habit no longer exists for the selected date."),
-            )?;
+            edit_schedule(&transaction, &id, today, |previous| Revision {
+                frequency: input.frequency,
+                days,
+                ..previous
+            })?;
             transaction.execute(
                 "UPDATE habits SET name=?1,description=?2,category=?3 WHERE id=?4",
                 params![name, description, category, id],
             )?;
-            if previous.frequency.key() != input.frequency.key() || previous.days != days {
-                write_revision(
-                    &transaction,
-                    &id,
-                    Revision {
-                        start: today,
-                        frequency: input.frequency,
-                        days,
-                        paused: previous.paused,
-                    },
-                )?;
-            }
         }
         transaction.commit()?;
         Ok(())
@@ -331,20 +370,10 @@ impl Storage {
         let id = uuid(id)?;
         let today = date(today)?;
         let transaction = self.connection.transaction()?;
-        let previous = revision(&schedule(&transaction, &id)?, today).ok_or(
-            ProductivityError::Missing("This habit no longer exists for the selected date."),
-        )?;
-        if previous.paused != paused {
-            write_revision(
-                &transaction,
-                &id,
-                Revision {
-                    start: today,
-                    paused,
-                    ..previous
-                },
-            )?;
-        }
+        edit_schedule(&transaction, &id, today, |previous| Revision {
+            paused,
+            ..previous
+        })?;
         transaction.commit()?;
         Ok(())
     }
@@ -374,18 +403,16 @@ impl Storage {
         if schedule.is_empty() {
             return Err(ProductivityError::Missing("This habit no longer exists."));
         }
-        let existing = transaction
-            .query_row(
-                "SELECT status FROM habit_completions WHERE habit_id=?1 AND local_date=?2",
-                params![id, day],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .is_some();
-        if !existing && !scheduled(&schedule, date_value) {
-            return Err(ProductivityError::Invalid(
-                "This habit was not scheduled for that date.",
-            ));
+        if !scheduled(&schedule, date_value) {
+            let eligible: bool = transaction.query_row(
+                "SELECT EXISTS (SELECT 1 FROM habit_log_exceptions WHERE habit_id=?1 AND local_date=?2)",
+                params![id, day], |row| row.get(0),
+            )?;
+            if !eligible {
+                return Err(ProductivityError::Invalid(
+                    "This habit was not scheduled for that date.",
+                ));
+            }
         }
         if let Some(status) = status {
             transaction.execute(
@@ -423,12 +450,21 @@ impl Storage {
             return Err(ProductivityError::Missing("This habit no longer exists."));
         }
         let logs = logs(&self.connection, &id, start, today.min(end - Days::new(1)))?;
+        let mut query = self.connection.prepare_cached(
+            "SELECT local_date FROM habit_log_exceptions WHERE habit_id=?1 AND local_date >= ?2 AND local_date < ?3",
+        )?;
+        let exceptions = query
+            .query_map(params![id, start.to_string(), end.to_string()], |row| {
+                stored_date(row.get(0)?)
+            })?
+            .collect::<rusqlite::Result<BTreeSet<_>>>()?;
         Ok(start
             .iter_days()
             .take_while(|day| *day < end)
             .map(|day| HabitDay {
                 date: day.to_string(),
                 scheduled: scheduled(&schedule, day),
+                legacy_log_date: exceptions.contains(&day),
                 status: logs.get(&day).copied(),
             })
             .collect())
@@ -529,6 +565,18 @@ mod tests {
             0
         );
         storage.pause_habit(&id, "2024-01-03", true).unwrap();
+        let today = &storage.list_habits("2024-01-03").unwrap()[0];
+        assert!(today.due_today && !today.paused_today && today.paused);
+        assert_eq!(today.schedule_change_date.as_deref(), Some("2024-01-04"));
+        storage
+            .set_habit_log(&id, "2024-01-03", "2024-01-03", Some(LogStatus::Completed))
+            .unwrap();
+        storage
+            .set_habit_log(&id, "2024-01-03", "2024-01-03", None)
+            .unwrap();
+        storage
+            .set_habit_log(&id, "2024-01-03", "2024-01-03", Some(LogStatus::Completed))
+            .unwrap();
         assert!(!storage.list_habits("2024-01-04").unwrap()[0].due_today);
         storage
             .save_habit(
@@ -537,20 +585,28 @@ mod tests {
                 false,
             )
             .unwrap();
-        storage.pause_habit(&id, "2024-01-05", false).unwrap();
+        storage.pause_habit(&id, "2024-01-04", false).unwrap();
+        storage.pause_habit(&id, "2024-01-04", true).unwrap();
+        storage.pause_habit(&id, "2024-01-04", false).unwrap();
+        assert_eq!(storage.list_habits("2024-01-04").unwrap()[0].days, [0, 5]);
         let habit = &storage.list_habits("2024-01-05").unwrap()[0];
         assert!(habit.due_today);
-        assert_eq!(habit.current_streak, 2);
+        assert_eq!(habit.current_streak, 3);
         storage
             .set_habit_log(&id, "2024-01-05", "2024-01-05", Some(LogStatus::Completed))
             .unwrap();
         let history = storage
             .habit_history(&id, "2024-01-01", "2024-01-05")
             .unwrap();
-        assert!(history[0].scheduled && !history[2].scheduled && history[4].scheduled);
+        assert!(
+            history[0].scheduled
+                && history[2].scheduled
+                && !history[3].scheduled
+                && history[4].scheduled
+        );
         assert_eq!(
             storage.list_habits("2024-01-05").unwrap()[0].current_streak,
-            3
+            4
         );
         assert!(storage
             .save_habit(

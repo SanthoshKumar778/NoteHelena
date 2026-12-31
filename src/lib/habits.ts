@@ -13,12 +13,14 @@ export type HabitInput = {
 };
 export type Habit = HabitInput & {
   paused: boolean;
+  pausedToday: boolean;
+  scheduleChangeDate: string | null;
   dueToday: boolean;
   todayStatus: HabitStatus | null;
   currentStreak: number;
   longestStreak: number;
 };
-export type HabitDay = { date: string; scheduled: boolean; status: HabitStatus | null };
+export type HabitDay = { date: string; scheduled: boolean; legacyLogDate: boolean; status: HabitStatus | null };
 export const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function listHabits(today: string) {
   return productivityCommand<Habit[]>("list_habits", { today });

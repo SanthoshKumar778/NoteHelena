@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const json = (path) => JSON.parse(read(path));
@@ -64,5 +65,25 @@ test("core text and focus tokens meet WCAG contrast on both palettes", () => {
       const ratio = (Math.max(colors[fg], colors[bg]) + 0.05) / (Math.min(colors[fg], colors[bg]) + 0.05);
       assert.ok(ratio >= required, `${fg} against ${bg}: ${ratio.toFixed(2)}`);
     }
+  }
+});
+
+test("the shipped logical schema documentation matches the numbered migrations", () => {
+  const storage = read("src-tauri/src/storage.rs");
+  const migrations = [...storage.matchAll(/include_str!\("..\/migrations\/([^"]+)"\)/g)]
+    .map(([, filename]) => filename);
+  assert.ok(migrations.length > 0);
+  const database = new DatabaseSync(":memory:");
+  try {
+    for (const migration of migrations) database.exec(read(`src-tauri/migrations/${migration}`));
+    const shipped = database.prepare("PRAGMA table_list").all()
+      .filter(({ schema, name, type }) => schema === "main" && !name.startsWith("sqlite_") &&
+        (type === "table" || type === "virtual"))
+      .map(({ name }) => name).sort();
+    const doc = read("database-design.md").split("## Shipped logical schema")[1].split("\n## ")[0];
+    const documented = [...doc.matchAll(/^\| ([a-z][a-z_]+) \|/gm)].map(([, name]) => name).sort();
+    assert.deepEqual(documented, shipped);
+  } finally {
+    database.close();
   }
 });

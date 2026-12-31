@@ -96,7 +96,7 @@ close_without_storage()
 
 open_settings()
 see("Restore completed. Existing profile files were preserved")
-see("Ready · SQLite schema 5")
+see("Ready · SQLite schema 6")
 assert pointer.read_text().strip() != original
 assert retained_database.read_bytes() == retained_bytes
 with sqlite3.connect(active_database()) as connection:
@@ -116,7 +116,7 @@ stage()
 close_without_storage()
 open_settings()
 see("Restore completed. Existing profile files were preserved")
-see("Ready · SQLite schema 5")
+see("Ready · SQLite schema 6")
 assert previous_database.read_bytes() == previous_bytes
 restored = pointer.read_text().strip()
 assert (ROOT / f"active-profile.recovery-{restored}").read_bytes() == damaged_pointer

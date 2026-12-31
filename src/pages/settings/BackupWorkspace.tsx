@@ -185,6 +185,7 @@ export function BackupWorkspace({ storageReady }: { storageReady: boolean }) {
                   <div className="min-w-0 max-w-full">
                     <dt className="font-semibold">{label}</dt>
                     <dd className="text-xs wrap-anywhere text-muted">{path ?? "Folder unavailable"}</dd>
+                    {folder === "attachments" && path && <dd className="text-xs text-muted">Backups include UUID-named files from this profile folder.</dd>}
                   </div>
                   <Button variant="ghost" aria-label={`Open ${label.toLowerCase()} folder`} disabled={!path}
                     onClick={() => { void run("Opening folder…", async () => {

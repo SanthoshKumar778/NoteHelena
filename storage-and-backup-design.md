@@ -31,7 +31,7 @@ After a new automatic archive verifies, retention rechecks the managed automatic
 3. Startup publishes the validated profile pointer atomically and checks that the profile opens with the expected NoteHelena schema and data integrity. It reinstates the original pointer state if reopening fails. Existing profile directories and archives stay in place. With a missing pointer and existing profiles, startup keeps storage unavailable until recovery. A damaged regular pointer is copied and verified before it can be replaced. Links and unexpected file types require operator inspection.
 4. Settings reports the result and allows cancellation before restart. Cancellation removes only a staged directory marked as disposable. A malformed staged restore record is quarantined. Failed staging or activation leaves the original profile and source archive available for another attempt. Inspect retained staging directories and pointer copies manually.
 
-Format 1 accepts NoteHelena SQLite schemas 1 through 5. Schema 5 remains the live version. Before activation, staging validates the original schema, checks SQLite and foreign-key integrity, migrates the copy, and checks its FTS data. Raw pre-migration SQLite copies remain available for manual recovery. The Settings restore workflow accepts NoteHelena ZIP archives.
+Format 1 accepts NoteHelena SQLite schemas 1 through 6. Schema 6 remains the live version. Before activation, staging validates the original schema, checks SQLite and foreign-key integrity, migrates the copy, and checks its FTS data. Raw pre-migration SQLite copies remain available for manual recovery. The Settings restore workflow accepts NoteHelena ZIP archives.
 
 ## Catalog recovery
 
@@ -41,7 +41,7 @@ Automatic backups can resume with a healthy profile. Automatic removal remains p
 
 ## Storage accounting
 
-The database figure includes active SQLite sidecars. Settings displays active attachment bytes and available automatic, manual, and safety archive bytes. Total usage includes managed app data, retained profiles, and registered archives outside the app-data folder. Storage totals that cannot be measured are marked unavailable. Free space refers to the app-data drive. Manual backup creation separately checks the chosen destination. Settings opens the resolved attachments, managed backups, and last manual destination folders through the operating system.
+The database figure includes active SQLite sidecars. The attachment folder belongs to the profile. The app includes its UUID-named files in archives and exposes the folder through Settings. There is no activity-level attachment manager or metadata. Settings displays active attachment bytes and available automatic, manual, and safety archive bytes. Total usage includes managed app data, retained profiles, and registered archives outside the app-data folder. Storage totals that cannot be measured are marked unavailable. Free space refers to the app-data drive. Manual backup creation separately checks the chosen destination. Settings opens the resolved attachments, managed backups, and last manual destination folders through the operating system.
 
 Windows builds use a per-user NSIS installer. Installer operations are configured to preserve the current and legacy data locations. Review the native Windows results in the [installation guide](WINDOWS_INSTALLATION.md).
 

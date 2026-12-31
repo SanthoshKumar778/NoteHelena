@@ -356,7 +356,7 @@ fn restores_supported_old_schema_and_rejects_incompatible_schema_or_paths() {
     backups.restore_on_startup().unwrap();
     let restored = Storage::open(root.path()).unwrap();
     assert_eq!(value(&restored), "17");
-    assert_eq!(restored.schema_version().unwrap(), 5);
+    assert_eq!(restored.schema_version().unwrap(), 6);
 }
 
 #[test]
