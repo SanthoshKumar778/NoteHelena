@@ -1,6 +1,6 @@
 # NoteHelena on Windows
 
-NoteHelena 0.1.1 is configured for a per-user x64 Windows installer. The Tauri NSIS bundle uses the NoteHelena name and icon and includes Microsoft Edge WebView2's offline installer. Once WebView2 is present, NoteHelena runs without a network connection or an account. The release candidate remains on `development` for approval and native Windows acceptance.
+NoteHelena 0.1.1 is configured for a per-user x64 Windows installer. The Tauri NSIS bundle uses the NoteHelena name and icon and includes Microsoft Edge WebView2's offline installer. Once WebView2 is present, NoteHelena runs without a network connection or an account. The release candidate remains on `development` for approval and the remaining manual Windows checks.
 
 ## Build and install
 
@@ -50,7 +50,8 @@ To remove the app, choose NoteHelena in **Settings → Apps → Installed apps**
 | Dependency check | Completed, with maintenance warnings tracked | npm and RustSec review, SQLite and ZIP upgrades |
 | SQLite migrations, crash recovery, archive validation | Completed on Linux | Real-profile migration, killed-writer WAL recovery, and backup and restore tests |
 | Desktop usability and performance | Completed on Linux and Chromium | Large history, keyboard focus, reduced motion, token contrast, and five viewport sizes |
-| x64 NSIS package and version metadata | Configured | The Windows readiness workflow builds the current and Phase 8 installers and records its native smoke checks in GitHub Actions. |
+| x64 NSIS package, upgrade, and data retention | Completed on Windows | Windows Server 2025 built both installers. The smoke test verified clean installation, Phase 8 upgrade, WebView launch, shutdown, restart, and SQLite record retention after uninstall and reinstall. [Installer run](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52903067681/job/163782249100) |
+| Native frontend and Rust suites | Completed on Windows | The separate Windows test job ran the frontend checks and full desktop Rust suite. [Windows test job](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52904565630/job/163787157280) |
 | Clean install without WebView2 and networking disabled | Unverified | Test on a disposable Windows VM without the runtime, then launch and use NoteHelena offline. |
 | Windows display scaling and screen-reader behavior | Unverified | Check 100%, 125%, 150%, and 200% scaling, keyboard-only operation, and Narrator on the packaged app. |
 | Signed installer and distribution | Pending | Verify the native results, obtain release approval, sign, and check Windows signature and SmartScreen behavior. |

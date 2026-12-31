@@ -14,7 +14,7 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 6. Goals and habits | 100% | Goal lifecycle, milestones and manual progress, dated habit schedules and streaks, corrections, and dashboard quick completion | Approved |
 | 7. Activity history and advanced search | 100% | Paginated activity timeline and list, combined filters and sorting, FTS5, and reusable tags | Approved |
 | 8. Storage and recovery | 100% | Storage accounting and folder access, automatic and manual backups, retention, archive validation, staged restore, and rollback | Approved |
-| 9. Windows production readiness | 85% | IPC hardening, dependency fixes, startup and history optimization, recovery tests, and x64 installer configuration | Native Windows acceptance, offline WebView2 provisioning, DPI, Narrator, signing, and release approval |
+| 9. Windows production readiness | 90% | IPC hardening, performance and recovery tests, and native Windows x64 packaging and upgrade verification | Offline WebView2 provisioning, DPI, Narrator, signing, and release approval |
 
 ## Phase 0 record
 
@@ -117,6 +117,7 @@ Percentages measure completion against each phase's scope and exit check in the 
 - Configured the 0.1.1 x64 per-user NSIS package and created a Windows checklist. The Windows workflow builds the current and Phase 8 packages and checks upgrades and data retention on a disposable runner. Signing, offline WebView2 provisioning, Windows scaling, and Narrator acceptance require separate verification.
 - The frontend build, three frontend security and contrast tests, and 44 Rust tests passed on Linux. The Rust crash fixture is invoked by its parent test. Native Linux WebKit verified IPC denial, journal close and restart, goals, habits, analytics and CSV, and backup restoration. Chromium passed all six routes at five sizes in both themes and navigation densities, including keyboard focus and reduced motion.
 - A 50,044-record Linux fixture migrated and reached the dashboard in 2.4 seconds. In that run the debug desktop returned the first 40 broad search results in 364 ms and the dashboard query in 230 ms while creating an automatic backup. Navigation retained the first 80 history results. These measurements include IPC and are local samples.
-- The Phase 9 commit containing this record captures the verified tree. The starting commit was `d4267fd16b93552f55b3773abaf4eb7bb3768f6f`. Release approval remains pending.
+- On Windows Server 2025, the separate native Rust job passed. The x64 NSIS installer smoke also passed clean install, Phase 8 upgrade, WebView launch, shutdown, restart, and preservation of both legacy and new profiles after uninstall and reinstall. [Windows tests](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52904565630/job/163787157280) · [Installer smoke](https://github.com/SanthoshKumar778/NoteHelena/actions/runs/52903067681/job/163782249100)
+- Commit `38cfd441afd6c20e93b85d5cb0557d3516227344` contains the Phase 9 application changes. Subsequent commits corrected Windows test and CI setup and recorded the verification. The starting commit was `d4267fd16b93552f55b3773abaf4eb7bb3768f6f`. Release approval remains pending.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.
