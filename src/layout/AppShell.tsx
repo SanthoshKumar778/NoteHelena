@@ -1,10 +1,11 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { AlignLeft, Grid2X2, Moon, Sun } from "lucide-react";
+import { AlignLeft, ChevronLeft, ChevronRight, Grid2X2, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Tooltip } from "../components/controls";
 import { useNavigationDensity, type Theme } from "../lib/preferences";
 import { TopNavigation } from "./TopNavigation";
 import type { PageId } from "./navigation";
+import { useEdgeNavigation } from "./useEdgeNavigation";
 import { WindowControls } from "./WindowControls";
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
 export function AppShell({ page, theme, setTheme, children }: Props) {
   const desktop = isTauri();
   const { compact, toggleDensity } = useNavigationDensity();
+  const { handlers: edgeHandlers, preview } = useEdgeNavigation(page.id);
   const scroller = useRef<HTMLElement>(null);
   const lastPage = useRef(page.id);
 
@@ -71,9 +73,16 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
           {desktop && <WindowControls />}
         </div>
       </header>
-      <main ref={scroller} id="workspace-main" tabIndex={-1} aria-label={page.title} className="@container relative min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <main ref={scroller} id="workspace-main" tabIndex={-1} aria-label={page.title} className="workspace-main @container relative min-h-0 min-w-0 flex-1 overflow-y-auto" {...edgeHandlers}>
         <div className="workbench">{children}</div>
       </main>
+      {preview && (
+        <div className="edge-navigation-hint" data-edge={preview.edge} aria-hidden="true">
+          {preview.edge === "left" && <ChevronLeft size={18} />}
+          {preview.destination.title}
+          {preview.edge === "right" && <ChevronRight size={18} />}
+        </div>
+      )}
     </div>
   );
 }

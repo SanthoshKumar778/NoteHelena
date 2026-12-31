@@ -3,7 +3,7 @@ import sqlite3
 import time
 
 import native_desktop as desktop
-from native_desktop import ROOT, click_nav, close_window, field, finished_close, ipc, js, page, press, see, start, wait
+from native_desktop import ROOT, click_nav, close_window, field, finished_close, ipc, js, page, press, request, see, start, wait
 
 def sql(statement, args=()):
     with sqlite3.connect(database) as connection:
@@ -14,8 +14,40 @@ def row():
     return sql("SELECT title, description, updated_at FROM calendar_events WHERE id = ?", (activity_id,))[0]
 
 
+def drag_workspace(edge, horizontal, vertical=0):
+    left, top, width = js("""
+        const main = document.querySelector('main');
+        const rect = main.getBoundingClientRect();
+        return [Math.round(rect.left), Math.round(rect.top), main.clientWidth];
+    """)
+    start_x = {"left": left + 6, "right": left + width - 6, "center": left + width // 3}[edge]
+    start_y = top + 115
+    request(desktop.session + "/actions", {"actions": [{
+        "type": "pointer", "id": "edge-navigation", "parameters": {"pointerType": "mouse"},
+        "actions": [
+            {"type": "pointerMove", "x": start_x, "y": start_y},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pointerMove", "duration": 150, "x": start_x + horizontal, "y": start_y + vertical},
+            {"type": "pointerUp", "button": 0},
+        ],
+    }]})
+
+
 desktop.session = start()
 see("workspace.")
+for edge, horizontal, vertical in (("left", 140, 0), ("right", -40, 0), ("right", -95, 150), ("center", 140, 0)):
+    drag_workspace(edge, horizontal, vertical)
+    assert js("return location.hash") in ("", "#dashboard")
+    assert not js("return Boolean(document.querySelector('.edge-navigation-hint'))")
+drag_workspace("right", -140)
+page("Calendar")
+drag_workspace("right", -140)
+page("Analytics")
+drag_workspace("left", 140)
+page("Calendar")
+drag_workspace("left", 140)
+page("Dashboard")
+
 profile = (ROOT / "active-profile").read_text().strip()
 database = ROOT / "profiles" / profile / "notehelena.sqlite3"
 press("Add activity")  # Dashboard quick add.
@@ -82,7 +114,7 @@ assert row() == ("Calendar revision", "Newer Calendar save", calendar_edit["upda
 press("Reload saved version")
 assert js("""return document.querySelector('[aria-label="Edit historical activity"] textarea').value""") == "Newer Calendar save"
 field("Description", "Keep on cancel")
-click_nav("Dashboard")
+drag_workspace("left", 140)
 see("Unsaved activity changes")
 press("Cancel", "dialog")
 page("Activity history")

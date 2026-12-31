@@ -175,6 +175,30 @@
     content: "";
   }
 
+  .workspace-main {
+    touch-action: pan-y pinch-zoom;
+    overscroll-behavior-x: none;
+  }
+
+  .edge-navigation-hint {
+    position: absolute;
+    z-index: 10;
+    inset-block-start: 50%;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--chrome-focus);
+    border-radius: var(--radius-control);
+    color: var(--chrome-text);
+    background: var(--chrome);
+    font-size: 0.8rem;
+    pointer-events: none;
+  }
+
+  .edge-navigation-hint[data-edge="left"] { inset-inline-start: 0.5rem; }
+  .edge-navigation-hint[data-edge="right"] { inset-inline-end: 0.5rem; }
+
   .ambient-fog {
     position: absolute;
     z-index: -1;
