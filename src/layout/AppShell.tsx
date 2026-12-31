@@ -1,9 +1,11 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { AlignLeft, Grid2X2, Moon, Sprout, Sun } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Tooltip } from "../components/controls";
 import { useNavigationDensity, type Theme } from "../lib/preferences";
 import { TopNavigation } from "./TopNavigation";
 import type { PageId } from "./navigation";
+import { WindowTitleBar } from "./WindowTitleBar";
 
 type Props = {
   page: { id: PageId; title: string };
@@ -50,6 +52,7 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
       }}>Skip to workspace</a>
       <div className="ambient-fog" aria-hidden="true"><span /><span /><span /></div>
       <header className="app-chrome relative z-20 shrink-0">
+        {isTauri() && <WindowTitleBar title={`${page.title} · NoteHelena`} />}
         <div className="chrome-layout mx-auto max-w-360 px-[clamp(0.8rem,2.7vw,2.5rem)]">
           <a href="#dashboard" aria-label="NoteHelena home" className="flex w-fit min-w-0 items-center gap-2.5 [grid-area:brand]">
             <span className="grid size-9 shrink-0 place-items-center rounded-control border border-caramel/55 bg-mocha text-latte">

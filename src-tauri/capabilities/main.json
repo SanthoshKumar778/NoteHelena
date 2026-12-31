@@ -1,6 +1,6 @@
 {
   "identifier": "main-storage",
-  "description": "Local NoteHelena workspace commands and read-only event subscriptions for the main webview.",
+  "description": "Local NoteHelena workspace commands, title bar controls, and read-only event subscriptions for the main webview.",
   "windows": [
     "main"
   ],
@@ -44,6 +44,12 @@
     "allow-cleanup-backups",
     "allow-open-storage-folder",
     "core:event:allow-listen",
-    "core:event:allow-unlisten"
+    "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize"
   ]
 }

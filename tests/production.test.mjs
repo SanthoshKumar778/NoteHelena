@@ -21,6 +21,12 @@ test("the renderer capability grants exactly the registered workspace commands",
     ...advertised.map((name) => `allow-${name.replaceAll("_", "-")}`),
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
   ].toSorted());
 });
 
@@ -35,6 +41,8 @@ test("production web content, navigation and Windows package defaults stay scope
   }
   assert.equal(config.app.windows[0].create, false);
   assert.equal(config.app.windows[0].dragDropEnabled, false);
+  assert.equal(config.app.windows[0].decorations, false);
+  assert.equal(config.app.windows[0].maximized, true);
   assert.deepEqual(windows.targets, ["nsis"]);
   assert.equal(windows.windows.nsis.installMode, "currentUser");
   assert.equal(windows.windows.allowDowngrades, false);

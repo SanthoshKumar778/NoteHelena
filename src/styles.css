@@ -227,6 +227,61 @@
     outline-color: var(--chrome-focus);
   }
 
+  .window-titlebar {
+    display: flex;
+    align-items: stretch;
+    min-height: 2.125rem;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--chrome) 70%, var(--color-mocha)), var(--chrome) 65%);
+    border-bottom: 1px solid color-mix(in srgb, var(--chrome-focus) 18%, transparent);
+    user-select: none;
+  }
+
+  .window-titlebar-drag {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 0.8rem;
+    font-size: 0.75rem;
+  }
+
+  .window-titlebar-drag svg {
+    flex: none;
+    color: var(--chrome-focus);
+  }
+
+  .window-controls {
+    display: flex;
+    flex: none;
+  }
+
+  .window-controls button {
+    display: grid;
+    width: 2.75rem;
+    place-items: center;
+    color: inherit;
+  }
+
+  .window-controls button:hover {
+    background: color-mix(in srgb, var(--chrome-focus) 19%, var(--chrome));
+  }
+
+  .window-controls button:last-child:hover {
+    background: #853e32;
+  }
+
+  .window-controls button:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .window-control-error {
+    align-self: center;
+    padding-inline: 0.5rem;
+    color: var(--chrome-text);
+    font-size: 0.75rem;
+  }
+
   .chrome-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
