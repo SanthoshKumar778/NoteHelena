@@ -83,7 +83,7 @@ fn manual_backup_reads_committed_wal_and_restores_attachments_with_safety_snapsh
     )
     .unwrap();
     let external = tempfile::tempdir().unwrap();
-    let outside = external.path().canonicalize().unwrap();
+    let outside = dunce::canonicalize(external.path()).unwrap();
 
     // The connection writing the profile stays open with an uncommitted value.
     storage
