@@ -3,17 +3,18 @@ mod restore;
 #[cfg(test)]
 mod tests;
 
-use crate::storage::{ensure_directory, read_active_profile, reject_link, verify_snapshot};
+use crate::storage::{
+    ensure_directory, prepare_restored_database, read_active_profile, reject_link, supported_schema,
+};
 use anyhow::{ensure, Context, Result};
 pub use archive::Kind;
 use archive::{canonical_uuid, read_manifest, snapshot, verify_archive, Manifest};
 use chrono::{DateTime, TimeDelta, Utc};
-use rusqlite::{Connection, OpenFlags};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, File, Metadata},
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
     time::SystemTime,
@@ -184,17 +185,18 @@ pub struct AutomaticStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     items: Vec<BackupItem>,
-    database_bytes: u64,
-    attachment_bytes: u64,
+    database_bytes: Option<u64>,
+    attachment_bytes: Option<u64>,
     automatic_bytes: u64,
     manual_bytes: u64,
     safety_bytes: u64,
-    total_bytes: u64,
+    total_bytes: Option<u64>,
     free_bytes: Option<u64>,
     attachments_path: Option<PathBuf>,
     backups_path: PathBuf,
     manual_path: PathBuf,
     can_cleanup: bool,
+    catalog_recovery: bool,
     automatic: AutomaticStatus,
     pending: Option<restore::RestoreNotice>,
     last_restore: Option<restore::RestoreOutcome>,
@@ -259,32 +261,124 @@ impl Backups {
         self.backups.join("catalog.json")
     }
 
-    fn catalog(&self) -> Result<BTreeMap<String, Receipt>> {
-        checked_directory(&self.backups)?;
-        Ok(read_json(&self.catalog_path())?.unwrap_or_default())
+    fn catalog_recovery_path(&self) -> PathBuf {
+        self.backups.join("catalog-recovery")
     }
 
-    fn receipts(&self) -> Result<Vec<Receipt>> {
-        let mut records = self.catalog()?;
-        for item in fs::read_dir(&self.backups)? {
-            let path = item?.path();
+    fn catalog_recovery(&self) -> bool {
+        // Treat an unreadable recovery marker conservatively.
+        !matches!(fs::symlink_metadata(self.catalog_recovery_path()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound)
+    }
+
+    fn read_catalog(&self) -> Result<Option<BTreeMap<String, Receipt>>> {
+        checked_directory(&self.backups)?;
+        let records: Option<BTreeMap<String, Receipt>> = read_json(&self.catalog_path())?;
+        if let Some(records) = &records {
+            ensure!(
+                records.iter().all(|(id, receipt)| {
+                    canonical_uuid(id)
+                        && id == &receipt.id
+                        && receipt.path.is_absolute()
+                        && supported_schema(receipt.schema_version)
+                        && DateTime::from_timestamp_millis(receipt.created_at)
+                            .is_some_and(|stamp| (0..253402300800).contains(&stamp.timestamp()))
+                }),
+                "The backup catalog contains invalid records."
+            );
+        }
+        Ok(records)
+    }
+
+    fn catalog(&self) -> Result<BTreeMap<String, Receipt>> {
+        Ok(self.read_catalog()?.unwrap_or_default())
+    }
+
+    fn managed_archives(&self) -> Result<Vec<(String, PathBuf)>> {
+        checked_directory(&self.backups)?;
+        let mut archives = Vec::new();
+        for entry in fs::read_dir(&self.backups)? {
+            let path = entry?.path();
             let id = path
                 .file_stem()
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_prefix("NoteHelena-"))
                 .filter(|suffix| suffix.len() > 37)
-                .and_then(|suffix| suffix.get(suffix.len() - 36..));
-            let Some(id) = id.filter(|id| {
-                canonical_uuid(id) && path.extension().is_some_and(|ext| ext == "zip")
-            }) else {
-                continue;
-            };
-            if records.contains_key(id) {
+                .and_then(|suffix| suffix.get(suffix.len() - 36..))
+                .filter(|id| {
+                    canonical_uuid(id) && path.extension().is_some_and(|ext| ext == "zip")
+                });
+            if let Some(id) = id {
+                archives.push((id.to_owned(), path));
+            }
+        }
+        archives.sort();
+        Ok(archives)
+    }
+
+    // Hold the operation gate while replacing the catalog or validating its recovered contents.
+    fn reconcile_catalog(&self) -> Result<()> {
+        let path = self.catalog_path();
+        match self.read_catalog() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) if !self.catalog_recovery() => return Ok(()),
+            Ok(None) => {} // Interrupted between quarantine and publishing the rebuilt catalog.
+            Err(error) => {
+                if error
+                    .chain()
+                    .any(|cause| cause.downcast_ref::<io::Error>().is_some())
+                {
+                    return Err(error).context("The backup catalog could not be read safely.");
+                }
+                checked_file(&path)
+                    .context("The backup catalog could not be quarantined safely.")?;
+                atomic_file(
+                    &self.catalog_recovery_path(),
+                    b"Review recovered backups before cleanup.\n",
+                )?;
+                let quarantine = self
+                    .backups
+                    .join(format!("catalog.quarantine-{}.json", Uuid::new_v4()));
+                fs::rename(&path, quarantine)
+                    .context("Could not quarantine the damaged backup catalog.")?;
+                sync_directory(&self.backups)?;
+            }
+        }
+
+        let mut records = BTreeMap::new();
+        for (id, path) in self.managed_archives()? {
+            if records.contains_key(&id) {
                 continue;
             }
-            if let Ok(manifest) = read_manifest(&path) {
-                if manifest.id == id {
-                    records.insert(id.into(), Receipt::from_manifest(path, manifest, false)?);
+            let checked = (|| -> Result<Receipt> {
+                let before = Fingerprint::read(&path)?;
+                let manifest = self.validate_file(&path, Some(&id))?;
+                ensure!(
+                    Fingerprint::read(&path)? == before,
+                    "The archive changed during verification."
+                );
+                Receipt::from_manifest(path, manifest, true)
+            })();
+            if let Ok(receipt) = checked {
+                records.insert(id, receipt);
+            }
+        }
+        write_json(&path, &records)
+    }
+
+    fn receipts(&self) -> Result<Vec<Receipt>> {
+        let mut records = self.catalog()?;
+        if !self.catalog_recovery() {
+            for (id, path) in self.managed_archives()? {
+                if records.contains_key(&id) {
+                    continue;
+                }
+                if let Ok(manifest) = read_manifest(&path) {
+                    if manifest.id == id {
+                        if let Ok(receipt) = Receipt::from_manifest(path, manifest, false) {
+                            records.insert(id, receipt);
+                        }
+                    }
                 }
             }
         }
@@ -332,6 +426,7 @@ impl Backups {
 
     pub fn create_manual(&self, directory: &Path) -> Result<BackupItem> {
         let _operation = self.operation()?;
+        self.reconcile_catalog()?;
         ensure!(
             !self.pending_path().exists(),
             "Restart NoteHelena to apply the staged restore before creating another backup."
@@ -367,6 +462,7 @@ impl Backups {
             return Ok(None);
         }
         let scheduled = (|| -> Result<_> {
+            self.reconcile_catalog()?;
             let due_before = (now - TimeDelta::hours(24)).timestamp_millis();
             let receipts = self.receipts()?;
             let recent = receipts.iter().find(|receipt| {
@@ -384,7 +480,9 @@ impl Backups {
                 }
             }
             let item = self.create(Kind::Automatic, &self.backups, now)?;
-            self.remove_superseded()?;
+            if !self.catalog_recovery() {
+                self.remove_superseded()?;
+            }
             Ok(Some(item))
         })();
         if !matches!(&scheduled, Ok(None)) {
@@ -465,7 +563,23 @@ impl Backups {
 
     pub fn cleanup(&self) -> Result<usize> {
         let _operation = self.operation()?;
-        self.remove_superseded()
+        self.reconcile_catalog()?;
+        ensure!(
+            self.pending()?.is_none(),
+            "Restart to complete or cancel the staged restore before cleanup."
+        );
+        ensure!(
+            self.snapshot_source_available(self.active_profile()?)?,
+            "Recover your active profile before removing old backups."
+        );
+        let removed = self.remove_superseded()?;
+        if self.catalog_recovery() {
+            let marker = self.catalog_recovery_path();
+            checked_file(&marker)?;
+            fs::remove_file(marker)?;
+            sync_directory(&self.backups)?;
+        }
+        Ok(removed)
     }
 
     fn validate_file(&self, path: &Path, id: Option<&str>) -> Result<Manifest> {
@@ -477,23 +591,26 @@ impl Backups {
             id.is_none_or(|id| id == manifest.id),
             "This file is not the selected backup."
         );
-        let database = Connection::open_with_flags(
-            staging.path().join(DATABASE),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        )?;
-        verify_snapshot(&database, manifest.schema_version)?;
+        prepare_restored_database(&staging.path().join(DATABASE), manifest.schema_version)?;
         Ok(manifest)
     }
 
     pub fn verify(&self, id: &str) -> Result<BackupItem> {
         let _operation = self.operation()?;
+        self.reconcile_catalog()?;
         let mut receipt = self.receipt(id)?;
         // A failed re-verification must not remain marked verified.
         let manifest = match self.validate_file(&receipt.path, Some(id)) {
             Ok(manifest) => manifest,
             Err(error) => {
                 receipt.verified = None;
-                self.record(receipt)?;
+                if self.catalog_recovery() {
+                    let mut catalog = self.catalog()?;
+                    catalog.remove(id);
+                    write_json(&self.catalog_path(), &catalog)?;
+                } else {
+                    self.record(receipt)?;
+                }
                 return Err(error);
             }
         };
@@ -502,6 +619,7 @@ impl Backups {
 
     pub fn register(&self, path: &Path) -> Result<BackupItem> {
         let _operation = self.operation()?;
+        self.reconcile_catalog()?;
         checked_file(path)?;
         let path = dunce::canonicalize(path)?;
         ensure!(
@@ -547,6 +665,12 @@ impl Backups {
     }
 
     pub fn overview(&self) -> Result<Overview> {
+        if !matches!(self.read_catalog(), Ok(Some(_)))
+            && (self.catalog_recovery() || self.catalog_path().symlink_metadata().is_ok())
+        {
+            let _operation = self.operation()?;
+            self.reconcile_catalog()?;
+        }
         let receipts = self.receipts()?;
         let items: Vec<_> = receipts.iter().map(BackupItem::from).collect();
         let usage = |kind| {
@@ -565,20 +689,24 @@ impl Backups {
             .count()
             > KEEP_AUTOMATIC;
         let attachments_path = self.folder(Folder::Attachments).ok();
-        let database_bytes =
-            if let Some(profile) = attachments_path.as_deref().and_then(Path::parent) {
-                database_paths(profile)
+        let database_bytes = self
+            .active_profile()
+            .ok()
+            .and_then(|id| self.profile_path(id).ok())
+            .filter(|profile| checked_directory(profile).is_ok())
+            .and_then(|profile| {
+                database_paths(&profile)
                     .iter()
                     .map(|path| measured_size(path))
-                    .sum::<Result<u64>>()?
-            } else {
-                0
-            };
+                    .sum::<Result<u64>>()
+                    .ok()
+            });
         let attachment_bytes = attachments_path
             .as_deref()
             .map(tree_size)
-            .transpose()?
-            .unwrap_or(0);
+            .transpose()
+            .ok()
+            .flatten();
         let external_bytes: u64 = items
             .iter()
             .filter(|item| {
@@ -596,18 +724,21 @@ impl Backups {
             automatic_bytes: usage(Kind::Automatic),
             manual_bytes: usage(Kind::Manual),
             safety_bytes: usage(Kind::Safety),
-            total_bytes: tree_size(&self.root)?.saturating_add(external_bytes),
+            total_bytes: tree_size(&self.root)
+                .ok()
+                .map(|bytes| bytes.saturating_add(external_bytes)),
             free_bytes: fs2::available_space(&self.root).ok(),
             manual_path: self.default_manual_folder(&receipts),
             backups_path: self.backups.clone(),
             attachments_path,
             can_cleanup,
+            catalog_recovery: self.catalog_recovery(),
             automatic: AutomaticStatus {
                 attempted_at: automatic.attempted_at,
                 error: automatic.error.clone(),
             },
             pending: self.pending()?.map(|pending| pending.notice),
-            last_restore: read_json(&self.result_path())?,
+            last_restore: read_json(&self.result_path()).ok().flatten(),
             items,
         })
     }
@@ -744,16 +875,16 @@ fn sync_directory(path: &Path) -> io::Result<()> {
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     reject_link(path)?;
-    let file = match File::open(path) {
-        Ok(file) => file,
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let metadata = file.metadata()?;
     ensure!(
         metadata.is_file() && metadata.len() <= MAX_METADATA,
         "A backup metadata file is invalid."
     );
+    let file = File::open(path)?;
     let mut data = Vec::new();
     file.take(MAX_METADATA + 1).read_to_end(&mut data)?;
     ensure!(
@@ -775,13 +906,17 @@ fn write_json(path: &Path, data: &impl Serialize) -> Result<()> {
 }
 
 fn atomic_file(path: &Path, data: &[u8]) -> Result<()> {
+    atomic_copy(path, data)
+}
+
+fn atomic_copy(path: &Path, mut source: impl Read) -> Result<()> {
     reject_link(path)?;
     let parent = path
         .parent()
         .context("The managed path has no parent folder.")?;
     checked_directory(parent)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(data)?;
+    io::copy(&mut source, &mut file)?;
     file.as_file().sync_all()?;
     file.persist(path)?;
     sync_directory(parent)?;

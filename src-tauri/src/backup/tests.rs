@@ -1,6 +1,7 @@
 use super::*;
 use crate::storage::Storage;
-use std::io::{Seek, SeekFrom};
+use rusqlite::Connection;
+use std::io::{Seek, SeekFrom, Write};
 
 fn fixture() -> (tempfile::TempDir, Backups, Storage) {
     let root = tempfile::tempdir().unwrap();
@@ -106,11 +107,12 @@ fn manual_backup_reads_committed_wal_and_restores_attachments_with_safety_snapsh
     fs::write(original.join("attachments").join(&later), b"later").unwrap();
 
     let usage = backups.overview().unwrap();
-    assert_eq!(usage.attachment_bytes, 16);
-    assert!(usage.database_bytes > 0 && usage.free_bytes.is_some());
+    assert_eq!(usage.attachment_bytes, Some(16));
+    assert!(usage.database_bytes.is_some_and(|bytes| bytes > 0) && usage.free_bytes.is_some());
     assert_eq!(usage.manual_bytes, archived.size + another.size);
     assert!(
-        usage.total_bytes >= usage.attachment_bytes + usage.database_bytes + usage.manual_bytes
+        usage.total_bytes.unwrap()
+            >= usage.attachment_bytes.unwrap() + usage.database_bytes.unwrap() + usage.manual_bytes
     );
 
     assert!(backups.stage_restore(&archived.id, false).is_err());
@@ -459,4 +461,269 @@ fn cancelling_a_stale_marker_cannot_remove_an_original_profile() {
     );
     assert!(!root.path().join("pending-restore.json").exists());
     storage.close().unwrap();
+}
+
+#[test]
+fn disaster_restore_preserves_missing_or_corrupt_database_profiles() {
+    for damage in [None, Some(b"damaged SQLite bytes".as_slice()), Some(b"")] {
+        let (root, service, storage) = fixture();
+        set(&storage, "11");
+        let saved = service.create_manual(&service.backups).unwrap();
+        let id = service.active_profile().unwrap();
+        let profile = service.profile_path(id).unwrap();
+        let attachment = profile.join("attachments").join(Uuid::new_v4().to_string());
+        fs::write(&attachment, b"later attachment").unwrap();
+        storage.close().unwrap();
+        let original = profile.join(DATABASE);
+        match damage {
+            Some(bytes) => fs::write(&original, bytes).unwrap(),
+            None => fs::remove_file(&original).unwrap(),
+        }
+
+        service.stage_restore(&saved.id, true).unwrap();
+        let restarted = Backups::new(root.path()).unwrap();
+        restarted.restore_on_startup().unwrap();
+        assert_ne!(restarted.active_profile().unwrap(), id);
+        assert_eq!(value(&Storage::open(root.path()).unwrap()), "11");
+        assert_eq!(fs::read(&original).ok().as_deref(), damage);
+        assert_eq!(fs::read(&attachment).unwrap(), b"later attachment");
+        assert!(saved.path.exists());
+        assert!(restarted
+            .overview()
+            .unwrap()
+            .items
+            .iter()
+            .all(|item| item.kind != Kind::Safety));
+        restarted.restore_on_startup().unwrap();
+    }
+}
+
+#[test]
+fn disaster_restore_recovers_missing_and_damaged_pointers_without_mutating_original_profiles() {
+    for damage in [None, Some(b"broken pointer\xff".as_slice())] {
+        let (root, service, storage) = fixture();
+        set(&storage, "3");
+        let saved = service.create_manual(&service.backups).unwrap();
+        let original = service.active_profile().unwrap();
+        let path = service.profile_path(original).unwrap().join(DATABASE);
+        let pointer = root.path().join("active-profile");
+        storage.close().unwrap();
+        let original_bytes = fs::read(&path).unwrap();
+        match damage {
+            Some(bytes) => fs::write(&pointer, bytes).unwrap(),
+            None => fs::remove_file(&pointer).unwrap(),
+        }
+        assert!(Storage::open(root.path()).is_err());
+
+        service.stage_restore(&saved.id, true).unwrap();
+        let staged: serde_json::Value = read_json(&service.pending_path()).unwrap().unwrap();
+        let id = staged["staged"].as_str().unwrap();
+        service.cancel_restore().unwrap();
+        assert_eq!(fs::read(&pointer).ok().as_deref(), damage);
+        assert!(!root.path().join("profiles").join(id).exists());
+
+        service.stage_restore(&saved.id, true).unwrap();
+        let staged: serde_json::Value = read_json(&service.pending_path()).unwrap().unwrap();
+        let id = staged["staged"].as_str().unwrap();
+        let restart = Backups::new(root.path()).unwrap();
+        restart.restore_on_startup().unwrap();
+        assert_eq!(restart.active_profile().unwrap().to_string(), id);
+        assert_eq!(value(&Storage::open(root.path()).unwrap()), "3");
+        assert_eq!(fs::read(path).unwrap(), original_bytes);
+        assert_eq!(
+            fs::read(root.path().join(format!("active-profile.recovery-{id}")))
+                .ok()
+                .as_deref(),
+            damage
+        );
+    }
+}
+
+#[test]
+fn failed_recovery_reinstates_damaged_pointer_and_can_be_retried() {
+    let (root, service, storage) = fixture();
+    set(&storage, "5");
+    let saved = service.create_manual(&service.backups).unwrap();
+    let original = service.active_profile().unwrap();
+    let pointer = root.path().join("active-profile");
+    storage.close().unwrap();
+    fs::write(&pointer, b"preserve damaged pointer").unwrap();
+    service.stage_restore(&saved.id, true).unwrap();
+    let pending: serde_json::Value = read_json(&service.pending_path()).unwrap().unwrap();
+    let staged = pending["staged"].as_str().unwrap();
+    let staged_db = root.path().join("profiles").join(staged).join(DATABASE);
+
+    // Interrupt after publication of the replacement pointer and then lose the staged database.
+    atomic_file(&pointer, staged.as_bytes()).unwrap();
+    fs::remove_file(staged_db).unwrap();
+    let restart = Backups::new(root.path()).unwrap();
+    assert!(restart.restore_on_startup().is_err());
+    assert_eq!(fs::read(&pointer).unwrap(), b"preserve damaged pointer");
+    assert!(saved.path.exists());
+    assert!(restart
+        .profile_path(original)
+        .unwrap()
+        .join(DATABASE)
+        .is_file());
+    assert!(Storage::open(root.path()).is_err());
+
+    restart.stage_restore(&saved.id, true).unwrap();
+    Backups::new(root.path())
+        .unwrap()
+        .restore_on_startup()
+        .unwrap();
+    assert_eq!(value(&Storage::open(root.path()).unwrap()), "5");
+}
+
+#[test]
+fn damaged_catalog_rebuilds_only_verified_archives_and_pauses_automatic_cleanup() {
+    let (root, service, storage) = fixture();
+    set(&storage, "8");
+    let external = tempfile::tempdir().unwrap();
+    let manual = service.create_manual(external.path()).unwrap();
+    let valid: Vec<_> = (0..8)
+        .map(|day| {
+            service
+                .create(
+                    Kind::Automatic,
+                    &service.backups,
+                    now() + TimeDelta::days(day),
+                )
+                .unwrap()
+        })
+        .collect();
+    let partial_id = Uuid::new_v4().to_string();
+    let partial = service
+        .backups
+        .join(format!("NoteHelena-automatic-partial-{partial_id}.zip"));
+    let bytes = fs::read(&valid[0].path).unwrap();
+    fs::write(&partial, &bytes[..bytes.len() / 2]).unwrap();
+
+    let bad_id = Uuid::new_v4().to_string();
+    let bad = service
+        .backups
+        .join(format!("NoteHelena-manual-invalid-{bad_id}.zip"));
+    let blob = service.work.join("invalid.sqlite3");
+    fs::write(&blob, b"not a sqlite database").unwrap();
+    let mut manifest = fixture_manifest(5, archive::hash_file(&blob, DATABASE).unwrap());
+    manifest.id = bad_id;
+    write_fixture_zip(&bad, &manifest, &[(DATABASE, b"not a sqlite database")]);
+
+    let damaged = b"{ a truncated catalog";
+    fs::write(service.catalog_path(), damaged).unwrap();
+    let rebuilt = service.overview().unwrap();
+    assert!(rebuilt.catalog_recovery);
+    assert_eq!(rebuilt.items.len(), valid.len());
+    assert!(rebuilt
+        .items
+        .iter()
+        .all(|item| item.verification == Verification::Verified));
+    assert_eq!(service.catalog().unwrap().len(), valid.len());
+    let quarantine: Vec<_> = fs::read_dir(&service.backups)
+        .unwrap()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("catalog.quarantine-")
+        })
+        .collect();
+    assert_eq!(quarantine.len(), 1);
+    assert_eq!(fs::read(quarantine[0].path()).unwrap(), damaged);
+    assert!(partial.exists() && bad.exists() && manual.path.exists());
+
+    let restart = Backups::new(root.path()).unwrap();
+    assert!(restart.overview().unwrap().catalog_recovery);
+    let created = restart
+        .run_automatic(now() + TimeDelta::days(8))
+        .unwrap()
+        .unwrap();
+    assert!(created.path.exists());
+    assert!(valid.iter().all(|item| item.path.exists()));
+    assert_eq!(restart.overview().unwrap().items.len(), 9);
+    assert!(restart.stage_restore(&partial_id, true).is_err());
+    assert!(!restart.pending_path().exists());
+
+    restart.register(&manual.path).unwrap();
+    assert_eq!(restart.overview().unwrap().items.len(), 10);
+    assert_eq!(restart.cleanup().unwrap(), 2);
+    assert!(!restart.overview().unwrap().catalog_recovery);
+    assert!(partial.exists() && bad.exists() && manual.path.exists());
+    assert_eq!(value(&storage), "8");
+}
+
+#[cfg(windows)]
+#[test]
+fn exclusive_windows_database_lock_blocks_activation_until_retried() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (root, service, storage) = fixture();
+    set(&storage, "9");
+    let archive = service.create_manual(&service.backups).unwrap();
+    service.stage_restore(&archive.id, true).unwrap();
+    storage.close().unwrap();
+    let original = service.active_profile().unwrap();
+    let database = service.profile_path(original).unwrap().join(DATABASE);
+    let lock = File::options()
+        .read(true)
+        .share_mode(0)
+        .open(database)
+        .unwrap();
+    assert!(service.restore_on_startup().is_err());
+    assert_eq!(service.active_profile().unwrap(), original);
+    assert!(archive.path.exists());
+    drop(lock);
+    service.stage_restore(&archive.id, true).unwrap();
+    service.restore_on_startup().unwrap();
+    assert_eq!(value(&Storage::open(root.path()).unwrap()), "9");
+}
+
+#[cfg(unix)]
+#[test]
+fn inaccessible_database_is_preserved_and_does_not_bypass_safety_backup() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, service, storage) = fixture();
+    set(&storage, "7");
+    let archive = service.create_manual(&service.backups).unwrap();
+    service.stage_restore(&archive.id, true).unwrap();
+    let original = service.active_profile().unwrap();
+    let database = service.profile_path(original).unwrap().join(DATABASE);
+    storage.close().unwrap();
+    let permissions = fs::metadata(&database).unwrap().permissions();
+    fs::set_permissions(&database, fs::Permissions::from_mode(0)).unwrap();
+    if File::open(&database).is_ok() {
+        fs::set_permissions(&database, permissions).unwrap();
+        return; // A privileged test user can bypass file permissions.
+    }
+
+    let error = service.restore_on_startup().unwrap_err();
+    fs::set_permissions(&database, permissions).unwrap();
+    assert!(format!("{error:#}").contains("could not be checked safely"));
+    assert_eq!(service.active_profile().unwrap(), original);
+    assert_eq!(value(&Storage::open(root.path()).unwrap()), "7");
+    assert!(archive.path.exists());
+    service.stage_restore(&archive.id, true).unwrap();
+    service.restore_on_startup().unwrap();
+}
+
+#[test]
+fn malformed_pending_record_is_quarantined_without_switching_profiles() {
+    let (root, service, storage) = fixture();
+    set(&storage, "6");
+    let archive = service.create_manual(&service.backups).unwrap();
+    let original = service.active_profile().unwrap();
+    service.stage_restore(&archive.id, true).unwrap();
+    fs::write(service.pending_path(), b"truncated").unwrap();
+    storage.close().unwrap();
+    assert!(service.restore_on_startup().is_err());
+    assert!(!service.pending_path().exists());
+    assert_eq!(service.active_profile().unwrap(), original);
+    assert_eq!(value(&Storage::open(root.path()).unwrap()), "6");
+    assert!(fs::read_dir(root.path()).unwrap().flatten().any(|item| {
+        item.file_name()
+            .to_string_lossy()
+            .starts_with("pending-restore.quarantine-")
+    }));
+    service.stage_restore(&archive.id, true).unwrap();
+    service.restore_on_startup().unwrap();
 }

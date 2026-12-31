@@ -15,17 +15,18 @@ export type BackupItem = {
 
 export type BackupOverview = {
   items: BackupItem[];
-  databaseBytes: number;
-  attachmentBytes: number;
+  databaseBytes: number | null;
+  attachmentBytes: number | null;
   automaticBytes: number;
   manualBytes: number;
   safetyBytes: number;
-  totalBytes: number;
+  totalBytes: number | null;
   freeBytes: number | null;
   attachmentsPath: string | null;
   backupsPath: string;
   manualPath: string;
   canCleanup: boolean;
+  catalogRecovery: boolean;
   automatic: { attemptedAt: number | null; error: string | null };
   pending: { filename: string; createdAt: number } | null;
   lastRestore: { completed: boolean; message: string } | null;

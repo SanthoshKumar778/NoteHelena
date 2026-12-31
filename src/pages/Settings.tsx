@@ -57,7 +57,7 @@ export function Settings({ theme, setTheme, storage }: Props) {
           </div>
         </section>
       </div>
-      {(storage.state === "ready" || storage.state === "error") && <div className="mt-7"><BackupWorkspace /></div>}
+      {(storage.state === "ready" || storage.state === "error") && <div className="mt-7"><BackupWorkspace storageReady={storage.state === "ready"} /></div>}
     </>
   );
 }

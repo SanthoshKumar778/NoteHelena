@@ -39,6 +39,13 @@ impl Storage {
         match read_active_profile(root) {
             Ok(id) => Self::open_profile(root, id, false),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if has_profiles(root)? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "The active profile pointer is missing. Use Settings to recover a backup.",
+                    )
+                    .into());
+                }
                 let id = Uuid::new_v4();
                 let storage = Self::open_profile(root, id, true)?;
                 let mut file = tempfile::NamedTempFile::new_in(root)?;
@@ -109,6 +116,26 @@ impl Storage {
     }
 }
 
+fn has_profiles(root: &Path) -> io::Result<bool> {
+    let profiles = root.join("profiles");
+    reject_link(&profiles)?;
+    match fs::read_dir(profiles) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry?;
+                if entry.file_name().to_str().is_some_and(|name| {
+                    Uuid::parse_str(name).is_ok_and(|id| id.to_string() == name)
+                }) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 pub fn windows_data_root(local_data: &Path, legacy: &Path) -> PathBuf {
     // The per-user installer owns the directory above this one. The legacy
     // root retains its catalog paths and remains usable on existing installs.
@@ -117,7 +144,10 @@ pub fn windows_data_root(local_data: &Path, legacy: &Path) -> PathBuf {
     let legacy_has_data = ["active-profile", "profiles", "backups"]
         .iter()
         .any(|name| path_present(&legacy.join(name)));
-    if !path_present(&preferred.join("active-profile")) && legacy_has_data {
+    if !path_present(&preferred.join("active-profile"))
+        && matches!(has_profiles(&preferred), Ok(false))
+        && legacy_has_data
+    {
         return legacy.to_path_buf();
     }
     preferred
@@ -262,19 +292,32 @@ fn schema(
     rows.collect()
 }
 
-pub(crate) fn verify_snapshot(connection: &Connection, version: usize) -> anyhow::Result<()> {
+fn matches_schema(connection: &Connection, version: usize) -> anyhow::Result<bool> {
     ensure!(
         supported_schema(version),
-        "This backup uses an unsupported SQLite schema version."
+        "This database uses an unsupported SQLite schema version."
     );
     let expected = Connection::open_in_memory()?;
     expected.pragma_update(None, "foreign_keys", "ON")?;
     apply_migrations(&expected, 0, version)?;
+    Ok(schema(connection)? == schema(&expected)?)
+}
+
+pub(crate) fn verify_snapshot(connection: &Connection, version: usize) -> anyhow::Result<()> {
     ensure!(
-        schema(connection)? == schema(&expected)?,
+        matches_schema(connection, version)?,
         "The SQLite schema does not match NoteHelena."
     );
     check_integrity(connection, version)
+}
+
+pub(crate) fn active_database_is_consistent(connection: &Connection) -> anyhow::Result<bool> {
+    let version = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let integrity: String =
+        connection.pragma_query_value(None, "integrity_check", |row| row.get(0))?;
+    Ok(integrity == "ok"
+        && matches_schema(connection, version)?
+        && !connection.prepare("PRAGMA foreign_key_check")?.exists([])?)
 }
 
 pub(crate) fn prepare_restored_database(

@@ -1,14 +1,22 @@
 use super::{
     archive::{hash_file, verify_archive, FileRecord},
-    atomic_file, check_database_paths, checked_directory, read_json, sync_directory, write_json,
-    Backups, Kind, Stage, DATABASE,
+    atomic_copy, atomic_file, check_database_paths, checked_directory, read_json, sync_directory,
+    write_json, Backups, Kind, Stage, DATABASE,
 };
-use crate::storage::{prepare_restored_database, verify_snapshot, Storage};
+use crate::storage::{
+    active_database_is_consistent, prepare_restored_database, read_active_profile, verify_snapshot,
+    Storage,
+};
 use anyhow::{anyhow, ensure, Context, Result};
 use chrono::Utc;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io,
+    path::PathBuf,
+};
 use uuid::Uuid;
 
 const STAGING_MARKER: &str = ".notehelena-restore-stage";
@@ -23,6 +31,8 @@ pub(super) struct RestoreNotice {
 #[derive(Deserialize, Serialize)]
 pub(super) struct PendingRestore {
     previous: String,
+    #[serde(default)]
+    damaged_pointer: Option<FileRecord>,
     staged: String,
     version: usize,
     files: Vec<FileRecord>,
@@ -34,6 +44,29 @@ pub(super) struct PendingRestore {
 pub(super) struct RestoreOutcome {
     completed: bool,
     message: String,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum ProfilePointer {
+    Active(Uuid),
+    Missing,
+    Damaged(FileRecord),
+}
+
+impl ProfilePointer {
+    fn from_pending(pending: &PendingRestore) -> Result<Self> {
+        if let Some(file) = &pending.damaged_pointer {
+            ensure!(
+                pending.previous.is_empty(),
+                "The original profile pointer record is invalid."
+            );
+            Ok(Self::Damaged(file.clone()))
+        } else if pending.previous.is_empty() {
+            Ok(Self::Missing)
+        } else {
+            Ok(Self::Active(Uuid::parse_str(&pending.previous)?))
+        }
+    }
 }
 
 impl Backups {
@@ -55,8 +88,9 @@ impl Backups {
             self.pending()?.is_none(),
             "A restore is already staged. Restart NoteHelena to apply it."
         );
+        self.reconcile_catalog()?;
         let receipt = self.receipt(id)?;
-        let previous = self.active_profile()?;
+        let previous = self.pointer_state()?;
         let staged = Uuid::new_v4();
         let destination = self.profile_path(staged)?;
         let profiles = destination
@@ -92,6 +126,13 @@ impl Backups {
             .collect::<Result<Vec<_>>>()?;
         sync_directory(&temporary.path().join("attachments"))?;
         sync_directory(temporary.path())?;
+        if let ProfilePointer::Damaged(expected) = &previous {
+            self.preserve_pointer(staged, expected)?;
+        }
+        ensure!(
+            self.pointer_state()? == previous,
+            "The active profile changed while staging the restore."
+        );
         fs::rename(temporary.path(), &destination)
             .context("Could not publish the staged profile.")?;
         sync_directory(profiles)?;
@@ -107,7 +148,14 @@ impl Backups {
         write_json(
             &self.pending_path(),
             &PendingRestore {
-                previous: previous.to_string(),
+                previous: match &previous {
+                    ProfilePointer::Active(id) => id.to_string(),
+                    _ => String::new(),
+                },
+                damaged_pointer: match previous {
+                    ProfilePointer::Damaged(file) => Some(file),
+                    _ => None,
+                },
                 staged: staged.to_string(),
                 version,
                 files,
@@ -122,7 +170,7 @@ impl Backups {
         let pending = self.pending()?.context("No restore is staged.")?;
         let (previous, staged) = ids(&pending)?;
         ensure!(
-            self.active_profile()? == previous && previous != staged,
+            self.pointer_state()? == previous,
             "The restore cannot be cancelled after activation."
         );
         fs::remove_file(self.pending_path())?;
@@ -141,27 +189,66 @@ impl Backups {
 
     // Called before the app opens its working SQLite connection.
     pub fn restore_on_startup(&self) -> Result<()> {
-        let Some(pending) = self.pending()? else {
-            return Ok(());
-        };
         let _operation = self.operation()?;
+        let pending = match self.pending() {
+            Ok(Some(pending)) => pending,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                if error
+                    .chain()
+                    .any(|cause| cause.downcast_ref::<io::Error>().is_some())
+                {
+                    return Err(error);
+                }
+                super::checked_file(&self.pending_path())?;
+                write_json(&self.result_path(), &RestoreOutcome {
+                    completed: false,
+                    message: "Could not read the staged restore record. Existing profiles were preserved. Choose a backup and stage it again.".into(),
+                })?;
+                fs::rename(
+                    self.pending_path(),
+                    self.root.join(format!(
+                        "pending-restore.quarantine-{}.json",
+                        Uuid::new_v4()
+                    )),
+                )?;
+                sync_directory(&self.root)?;
+                return Err(error);
+            }
+        };
         let outcome = self.activate(&pending);
         let notice = match &outcome {
-            Ok(()) => RestoreOutcome { completed: true, message: "Restore completed. Your previous profile and its safety backup are available for recovery.".into() },
-            Err(error) => RestoreOutcome { completed: false, message: format!("Could not restore the backup. {error:#}") },
+            Ok(safety_backup) => RestoreOutcome {
+                completed: true,
+                message: if *safety_backup {
+                    "Restore completed. Your previous profile and its safety backup are available for recovery."
+                } else {
+                    "Restore completed. Existing profile files were preserved for manual recovery."
+                }.into(),
+            },
+            Err(error) => RestoreOutcome {
+                completed: false,
+                message: format!("Could not restore the backup. {error:#}"),
+            },
         };
         write_json(&self.result_path(), &notice)?;
         fs::remove_file(self.pending_path())?;
         sync_directory(&self.root)?;
-        outcome
+        outcome.map(|_| ())
     }
 
-    fn activate(&self, pending: &PendingRestore) -> Result<()> {
+    fn activate(&self, pending: &PendingRestore) -> Result<bool> {
         let (previous, staged) = ids(pending)?;
-        let active = self.active_profile()?;
-        if active == staged {
-            // A restart may have interrupted the final acknowledgement after the pointer switch.
-            return self.test_or_rollback(previous, staged);
+        let active = self.pointer_state()?;
+        if active == ProfilePointer::Active(staged) {
+            // The pointer switch was published before the previous process could acknowledge it.
+            if let Err(error) = self.validate_open(staged) {
+                self.rollback_pointer(&previous, staged)?;
+                return Err(error).context(
+                    "The restored database could not open. The previous pointer was reinstated.",
+                );
+            }
+            return Ok(false);
         }
         ensure!(
             active == previous,
@@ -178,7 +265,12 @@ impl Backups {
             "The staged profile has unexpected attachments."
         );
         self.progress.begin(Stage::Verifying, 0);
+        let mut names = BTreeSet::new();
         for file in &pending.files {
+            ensure!(
+                names.insert(file.name.as_str()),
+                "The staged profile has duplicate entries."
+            );
             ensure!(
                 file.name == DATABASE
                     || file
@@ -193,6 +285,10 @@ impl Backups {
                 "The staged profile changed. Select and stage the backup again."
             );
         }
+        ensure!(
+            names.contains(DATABASE),
+            "The staged database is missing from the restore record."
+        );
         {
             let database = Connection::open_with_flags(
                 stage.join(DATABASE),
@@ -200,37 +296,155 @@ impl Backups {
             )?;
             verify_snapshot(&database, pending.version)?;
         }
-        self.progress.begin(Stage::SafetyBackup, 0);
-        self.create(Kind::Safety, &self.backups, Utc::now())
-            .context("The current profile could not be backed up safely. It remains active.")?;
+        let safety_backup = match previous {
+            ProfilePointer::Active(id) => self.snapshot_source_available(id)?,
+            _ => false,
+        };
+        if safety_backup {
+            self.reconcile_catalog()?;
+            self.progress.begin(Stage::SafetyBackup, 0);
+            self.create(Kind::Safety, &self.backups, Utc::now())
+                .context("The current profile could not be backed up safely. It remains active.")?;
+        }
 
         let marker = stage.join(STAGING_MARKER);
         if owned_stage(&marker, staged) {
             fs::remove_file(marker)?;
             sync_directory(&stage)?;
         }
+        ensure!(
+            self.pointer_state()? == previous,
+            "The active profile changed during restore."
+        );
+        if let ProfilePointer::Damaged(expected) = &previous {
+            ensure!(
+                hash_file(&self.pointer_copy(staged), "active-profile")? == *expected,
+                "The preserved profile pointer is unavailable or changed."
+            );
+        }
         if let Err(error) = self.switch_profile(staged) {
-            if self.active_profile().ok() == Some(staged) {
-                self.switch_profile(previous)
-                    .context("Could not reinstate the previous profile pointer.")?;
+            if self
+                .pointer_state()
+                .is_ok_and(|state| state == ProfilePointer::Active(staged))
+            {
+                self.rollback_pointer(&previous, staged)?;
             }
             return Err(error).context("Could not activate the staged profile.");
         }
-        self.test_or_rollback(previous, staged)
-    }
-
-    fn test_or_rollback(&self, previous: Uuid, staged: Uuid) -> Result<()> {
-        let reopened = Storage::open_profile(&self.root, staged, false)
-            .map_err(|error| anyhow!("{error}"))
-            .and_then(|storage| Ok(storage.close()?));
-        if let Err(error) = reopened {
-            self.switch_profile(previous)
-                .context("Could not reinstate the previous profile pointer.")?;
+        if let Err(error) = self.validate_open(staged) {
+            self.rollback_pointer(&previous, staged)?;
             return Err(error).context(
-                "The restored database could not open. The previous profile was reinstated.",
+                "The restored database could not open. The previous pointer was reinstated.",
             );
         }
+        Ok(safety_backup)
+    }
+
+    pub(super) fn snapshot_source_available(&self, id: Uuid) -> Result<bool> {
+        let profile = self.profile_path(id)?;
+        super::reject_link(&profile)?;
+        check_database_paths(&profile)?;
+        let path = profile.join(DATABASE);
+        match fs::metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => {
+                return Err(error).context("Could not access the current database safely.")
+            }
+            Ok(info) if info.is_file() && info.len() == 0 => return Ok(false),
+            Ok(info) => ensure!(
+                info.is_file(),
+                "The current database path is not a regular file."
+            ),
+        }
+        let check = (|| -> Result<bool> {
+            let connection = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            )?;
+            connection.busy_timeout(std::time::Duration::from_secs(5))?;
+            active_database_is_consistent(&connection)
+        })();
+        match check {
+            Ok(result) => Ok(result),
+            Err(error)
+                if matches!(
+                    error
+                        .downcast_ref::<rusqlite::Error>()
+                        .and_then(rusqlite::Error::sqlite_error_code),
+                    Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(error)
+                .context("The current database could not be checked safely. It remains active."),
+        }
+    }
+
+    fn validate_open(&self, staged: Uuid) -> Result<()> {
+        let storage =
+            Storage::open_profile(&self.root, staged, false).map_err(|error| anyhow!("{error}"))?;
+        verify_snapshot(&storage.connection, storage.schema_version()?)?;
+        storage.close()?;
         Ok(())
+    }
+
+    fn pointer_state(&self) -> Result<ProfilePointer> {
+        let path = self.root.join("active-profile");
+        super::reject_link(&path)?;
+        match read_active_profile(&self.root) {
+            Ok(id) => Ok(ProfilePointer::Active(id)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ProfilePointer::Missing),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                Ok(ProfilePointer::Damaged(hash_file(&path, "active-profile")?))
+            }
+            Err(error) => {
+                Err(error).context("The active profile pointer could not be read safely.")
+            }
+        }
+    }
+
+    fn pointer_copy(&self, staged: Uuid) -> PathBuf {
+        self.root.join(format!("active-profile.recovery-{staged}"))
+    }
+
+    fn preserve_pointer(&self, staged: Uuid, expected: &FileRecord) -> Result<()> {
+        let mut copy = tempfile::NamedTempFile::new_in(&self.root)?;
+        io::copy(
+            &mut File::open(self.root.join("active-profile"))?,
+            &mut copy,
+        )?;
+        copy.as_file().sync_all()?;
+        ensure!(
+            hash_file(copy.path(), "active-profile")? == *expected,
+            "The damaged profile pointer changed while staging the restore."
+        );
+        copy.persist_noclobber(self.pointer_copy(staged))?;
+        sync_directory(&self.root)?;
+        Ok(())
+    }
+
+    fn rollback_pointer(&self, previous: &ProfilePointer, staged: Uuid) -> Result<()> {
+        ensure!(
+            self.pointer_state()? == ProfilePointer::Active(staged),
+            "The profile pointer changed after activation."
+        );
+        match previous {
+            ProfilePointer::Active(id) => self.switch_profile(*id),
+            ProfilePointer::Missing => {
+                fs::remove_file(self.root.join("active-profile"))?;
+                Ok(sync_directory(&self.root)?)
+            }
+            ProfilePointer::Damaged(expected) => {
+                let copy = self.pointer_copy(staged);
+                ensure!(
+                    hash_file(&copy, "active-profile")? == *expected,
+                    "The preserved profile pointer changed."
+                );
+                atomic_copy(&self.root.join("active-profile"), File::open(copy)?)
+            }
+        }
+        .context("Could not reinstate the previous profile pointer.")
     }
 
     fn switch_profile(&self, profile: Uuid) -> Result<()> {
@@ -241,11 +455,11 @@ impl Backups {
     }
 }
 
-fn ids(pending: &PendingRestore) -> Result<(Uuid, Uuid)> {
-    let previous = Uuid::parse_str(&pending.previous)?;
+fn ids(pending: &PendingRestore) -> Result<(ProfilePointer, Uuid)> {
+    let previous = ProfilePointer::from_pending(pending)?;
     let staged = Uuid::parse_str(&pending.staged)?;
     ensure!(
-        previous != staged,
+        previous != ProfilePointer::Active(staged),
         "The staged and active profile IDs cannot match."
     );
     Ok((previous, staged))

@@ -30,3 +30,13 @@ dbus-run-session -- bash tests/activity-editing-native.sh
 ```
 
 The native test uses a temporary app profile and a packaged renderer. It submits competing edits through the real IPC commands and checks the committed SQLite values. A temporary SQLite trigger exercises failed writes. The suite covers both conflict directions, draft preservation, merge and reload, native Save/Discard/Cancel, cancellation of navigation, and replay of one queued add after a retry. The Windows WebView2 close and navigation pass remains separate.
+
+## Backup disaster recovery regression
+
+Run the packaged Linux Tauri build and desktop prerequisites described above, then run:
+
+```sh
+dbus-run-session -- bash tests/native-desktop.sh backup_recovery_native.py
+```
+
+The native test corrupts catalog and pointer files in a temporary application profile and exercises Settings through a failed activation and successful recovery. It compares source ZIP and original profile bytes and checks the restored SQLite values. Rust fixtures cover a missing or corrupt active database, partial or invalid archives, quarantine, retention suspension, pointer rollback and file permission failures. The Windows-only exclusive file lock regression runs in the Windows Rust suite. Native Windows ACL, restart and WebView2 recovery acceptance require a Windows environment.

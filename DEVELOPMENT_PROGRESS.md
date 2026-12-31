@@ -16,6 +16,7 @@ Percentages measure completion against each phase's scope and exit check in the 
 | 8. Storage and recovery | 100% | Storage accounting and folder access, automatic and manual backups, retention, archive validation, staged restore, and rollback | Approved |
 | 9. Windows production readiness | 90% | IPC hardening, performance and recovery tests, and native Windows x64 packaging and upgrade verification | Offline WebView2 provisioning, DPI, Narrator, signing, and release approval |
 | 10. Data integrity and editing reliability | 100% | Audit H1, H2, and M4 corrected and verified on Linux | Approval before backup recovery and Windows WebView2 acceptance |
+| 11. Backup disaster recovery | 100% | Audit H3 and H4 corrected and verified on Linux | Approval and native Windows recovery acceptance |
 
 ## Phase 0 record
 
@@ -128,5 +129,12 @@ Percentages measure completion against each phase's scope and exit check in the 
 - M4. The Calendar keeps one pending quick-add intent while the existing draft is dirty. Saving or discarding the blocking draft opens a single new draft. The same UUID is reused for write retries.
 - Verification. The production frontend build, 3 frontend checks, formatting, Linux desktop compilation, 45 Rust tests, and the checked-in Linux Tauri editing regression passed. The native regression compared committed SQLite values after both conflict directions, a forced storage error, and window restarts.
 - Schema 5 and existing profiles are compatible. Native Windows WebView2 behavior was not retested in Phase 10. Backup findings H3 and H4 and the remaining Windows release gates await separate work. This phase started from the audited documentation commit `96f716d1e4a3f259a4ab464aa21f4fde30a601f4`.
+
+## Phase 11 record
+
+- H3. Added staged recovery from a missing or confirmed-corrupt database and a missing or malformed regular profile pointer. The service preserves prior profile files and copies damaged pointer bytes before activation. Healthy profiles still require a safety archive. A failed validation or reopening preserves the original data and allows retry.
+- H4. Malformed catalog metadata is quarantined. The library rebuilds from verified managed archives. Partial or invalid archives and external copies remain on disk. Automatic cleanup stays paused until the user confirms cleanup after reviewing the library.
+- Verification. The production frontend build, 3 frontend checks, Rust formatting, 51 Rust tests, Linux Tauri compilation, and native Linux recovery and backup smoke checks passed. The native regression verified original file bytes and reopened SQLite data after failed and successful restore.
+- Windows sharing-lock coverage is included in the native Rust suite. Linux verified denied file permissions. Native Windows recovery and WebView2 acceptance remain separate from the Linux verification. Schema 5 and ZIP format 1 are unchanged. The starting commit was `a2cd3ffc37f2ba2935f65e5039114d8b63fbc496`.
 
 At each phase close, update the table and append implementation details, commands and outcomes, bugs and fixes, remaining work, and the verified commit. Refresh [CHECKPOINT.md](CHECKPOINT.md) at the same time.

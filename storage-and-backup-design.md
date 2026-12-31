@@ -11,6 +11,8 @@ New Windows installations use `%LOCALAPPDATA%\NoteHelena\data\`. Existing pre-re
 | `backups/` | Automatic backups, pre-restore safety backups, default manual destination, and the backup library |
 | `backup-work/` | Temporary SQLite snapshots and verification work |
 | `pending-restore.json` and `last-restore.json` | Restart recovery request and outcome |
+| `active-profile.recovery-<id>` | Original bytes of a damaged regular pointer file preserved before switching |
+| `backups/catalog.quarantine-<id>.json` and `backups/catalog-recovery` | Preserved catalog metadata and a persistent pause on automatic cleanup |
 
 ## Backup policy
 
@@ -25,14 +27,21 @@ After a new automatic archive verifies, retention rechecks the managed automatic
 ## Restore sequence
 
 1. In Settings, choose a backup and explicitly confirm the restore. Rust checks schema compatibility, archive and file checksums, allowed names, regular file types, duplicate paths, restore size, and available space. It extracts to a separate profile on the app-data volume, validates SQLite and its references, applies supported migrations, and checks the FTS5 index. It records the staged profile and its checksums without changing the live pointer.
-2. Close and reopen NoteHelena. Before opening the working SQLite connection, startup rechecks the staged profile and takes a verified safety backup of the current profile. This includes committed changes made after staging. If the safety backup cannot be verified, the live profile stays active.
-3. Startup switches the active-profile pointer atomically and checks that the restored profile opens. If reopening fails, it reinstates the previous pointer. The previous profile and the safety archive are retained. A restart interrupted after the pointer switch checks the restored profile and can still roll back. Settings reports the result and allows cancelling a staged restore before restart. Cancellation removes only a copy that the app marked as disposable. An unrecognized staged directory stays intact.
+2. Close and reopen NoteHelena. Startup rechecks the staged database, attachment checksums, and the previously observed profile pointer. A healthy active database still requires a verified safety snapshot, including commits made after staging. A missing or confirmed-corrupt active database skips the snapshot. Permission failures, file locks, and unsupported active SQLite versions stop activation so recovery can be retried safely.
+3. Startup publishes the validated profile pointer atomically and checks that the profile opens with the expected NoteHelena schema and data integrity. It reinstates the original pointer state if reopening fails. Existing profile directories and archives stay in place. With a missing pointer and existing profiles, startup keeps storage unavailable until recovery. A damaged regular pointer is copied and verified before it can be replaced. Links and unexpected file types require operator inspection.
+4. Settings reports the result and allows cancellation before restart. Cancellation removes only a staged directory marked as disposable. A malformed staged restore record is quarantined. Failed staging or activation leaves the original profile and source archive available for another attempt. Inspect retained staging directories and pointer copies manually.
 
-Format 1 currently accepts NoteHelena SQLite schemas 1 through 5. Schema 5 remains the live database version. Raw SQLite files created before migrations remain in the managed backup folder as migration recovery copies. Restore through Settings uses ZIP archives. The safety-backup requirement applies even when the current database is damaged.
+Format 1 accepts NoteHelena SQLite schemas 1 through 5. Schema 5 remains the live version. Before activation, staging validates the original schema, checks SQLite and foreign-key integrity, migrates the copy, and checks its FTS data. Raw pre-migration SQLite copies remain available for manual recovery. The Settings restore workflow accepts NoteHelena ZIP archives.
+
+## Catalog recovery
+
+If catalog metadata is malformed, the service marks cleanup paused and moves the invalid catalog to a unique quarantine file. It discovers app-named archives in the managed backup directory without relying on catalog entries. The service validates each discovered ZIP and opens and checks its SQLite copy before writing a new catalog. Partial, invalid, and temporarily unreadable archives remain on disk. They can be selected for fresh verification after the underlying problem is resolved. External manual archives are untouched and can be reconnected with **Find backup file**. Their old registration metadata stays in quarantine.
+
+Automatic backups can resume with a healthy profile. Automatic removal remains paused across restarts until the user reviews the recovered library and confirms cleanup. The existing seven-verified-copy minimum still applies. If permissions or a sharing lock block quarantine or catalog publication, retry after access is restored. Settings keeps the native file chooser visible even if the overview fails.
 
 ## Storage accounting
 
-The database figure includes active SQLite sidecars. Settings displays active attachment bytes and available automatic, manual, and safety archive bytes. Total usage includes managed app data, retained profiles, and registered archives outside the app-data folder. Free space refers to the app-data drive. Manual backup creation separately checks the chosen destination. Settings opens the resolved attachments, managed backups, and last manual destination folders through the operating system.
+The database figure includes active SQLite sidecars. Settings displays active attachment bytes and available automatic, manual, and safety archive bytes. Total usage includes managed app data, retained profiles, and registered archives outside the app-data folder. Storage totals that cannot be measured are marked unavailable. Free space refers to the app-data drive. Manual backup creation separately checks the chosen destination. Settings opens the resolved attachments, managed backups, and last manual destination folders through the operating system.
 
 Windows builds use a per-user NSIS installer. Installer operations are configured to preserve the current and legacy data locations. Review the native Windows results in the [installation guide](WINDOWS_INSTALLATION.md).
 

@@ -35,7 +35,7 @@ const progressText = {
 
 type Confirmation = { kind: "restore"; item: BackupItem } | { kind: "cleanup" };
 
-export function BackupWorkspace() {
+export function BackupWorkspace({ storageReady }: { storageReady: boolean }) {
   const [revision, setRevision] = useState(0);
   const [progress, setProgress] = useState<BackupProgress>();
   const [working, setWorking] = useState<string>();
@@ -143,7 +143,7 @@ export function BackupWorkspace() {
             <p className="flex items-center gap-2 font-semibold text-accent"><ShieldCheck aria-hidden="true" size={18} /> Restore ready for restart</p>
             <p className="text-sm wrap-anywhere text-muted">
               Close and reopen NoteHelena to restore the backup from {date.format(available.pending.createdAt)}.
-              The current profile will be backed up on startup before the switch.
+              Existing profile files stay in place. If the current database is healthy, NoteHelena also creates a safety backup before the switch.
             </p>
             <Button disabled={busy} onClick={() => { void run("Cancelling restore…", async () => {
               await cancelRestore();
@@ -152,7 +152,7 @@ export function BackupWorkspace() {
           </div>
         )}
       </div>
-      {available && <>
+      {available && (
         <div className="backup-storage-grid">
           <Panel className="min-w-0 p-4 @lg:p-5" aria-labelledby="storage-usage">
             <h3 id="storage-usage" className="flex items-center gap-2 font-display text-2xl">
@@ -165,7 +165,7 @@ export function BackupWorkspace() {
                 ["Safety backups", available.safetyBytes], ["Total app storage", available.totalBytes],
               ].map(([label, bytes]) => (
                 <div key={label} className="flex flex-wrap justify-between gap-x-2 py-1.5 last:font-semibold">
-                  <dt>{label}</dt><dd className="tabular-nums">{size(Number(bytes))}</dd>
+                  <dt>{label}</dt><dd className="tabular-nums">{bytes === null ? "Unavailable" : size(Number(bytes))}</dd>
                 </div>
               ))}
             </dl>
@@ -198,26 +198,33 @@ export function BackupWorkspace() {
             </dl>
           </Panel>
         </div>
-
-        <div className="section-rule items-start">
-          <div className="min-w-0">
-            <h3 className="font-display text-[1.75rem]">Backup library</h3>
-            <p className="mt-1 text-sm text-muted">Automatic backups run daily while NoteHelena is open. The latest seven verified copies are retained.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={busy || Boolean(available.pending)}
-              onClick={() => { void run("Choose a destination folder…", async () => {
-                const item = await createManualBackup();
-                return item ? `Backup verified and saved as ${item.filename}.` : undefined;
-              }); }}>Back up now</Button>
-            <Button disabled={busy} onClick={() => { void run("Choose a backup archive…", async () => {
-              const item = await registerBackup();
-              return item ? "Backup verified and added to your library." : undefined;
-            }); }}>Find backup file</Button>
-            {available.canCleanup && <Button variant="ghost" disabled={busy}
-              onClick={() => setConfirmation({ kind: "cleanup" })}>Clean up old backups</Button>}
-          </div>
+      )}
+      <div className="section-rule items-start">
+        <div className="min-w-0">
+          <h3 className="font-display text-[1.75rem]">Backup library</h3>
+          <p className="mt-1 text-sm text-muted">Automatic backups run daily while NoteHelena is open. Normally, the latest seven verified copies are retained.</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" disabled={busy || !storageReady || Boolean(available?.pending)}
+            onClick={() => { void run("Choose a destination folder…", async () => {
+              const item = await createManualBackup();
+              return item ? `Backup verified and saved as ${item.filename}.` : undefined;
+            }); }}>Back up now</Button>
+          <Button disabled={busy} onClick={() => { void run("Choose a backup archive…", async () => {
+            const item = await registerBackup();
+            return item ? "Backup verified and added to your library." : undefined;
+          }); }}>Find backup file</Button>
+          {storageReady && available?.canCleanup && <Button variant="ghost" disabled={busy}
+            onClick={() => setConfirmation({ kind: "cleanup" })}>Clean up old backups</Button>}
+        </div>
+      </div>
+      {available?.catalogRecovery && (
+        <p role="status" className="inline-alert">
+          The damaged backup catalog was set aside. The library shows verified managed archives and backups you add.
+          Automatic cleanup is paused until you review the library and confirm cleanup. Use Find backup file to reconnect external archives.
+        </p>
+      )}
+      {available && <>
         {available.automatic.error && <p role="alert" className="inline-alert">
           Automatic backup could not finish. {available.automatic.error}
         </p>}
@@ -246,7 +253,8 @@ export function BackupWorkspace() {
                           await verifyBackup(item.id);
                           return "Backup integrity verified.";
                         }); }}>Verify</Button>
-                      <Button disabled={busy || Boolean(available.pending) || item.verification === "unavailable"}
+                      <Button disabled={busy || Boolean(available.pending) || item.verification === "unavailable" ||
+                        (available.catalogRecovery && item.verification !== "verified")}
                         onClick={() => setConfirmation({ kind: "restore", item })}>Restore</Button>
                     </div>
                   </li>
@@ -259,7 +267,7 @@ export function BackupWorkspace() {
       {confirmation?.kind === "restore" && <BackupConfirmation title="Restore this backup?" action="Validate and stage restore"
         onCancel={() => setConfirmation(undefined)} onConfirm={confirm}>
         <p>Selecting restore will prepare the archive from {date.format(confirmation.item.createdAt)}.</p>
-        <p>On restart, NoteHelena will first back up your current data, then switch to the validated profile. Keep this app open until staging finishes.</p>
+        <p>On restart, NoteHelena will switch to the validated profile. It preserves existing profile files and creates a safety backup if the current database is healthy. Keep this app open until staging finishes.</p>
       </BackupConfirmation>}
       {confirmation?.kind === "cleanup" && <BackupConfirmation title="Clean up old backups?" action="Remove eligible backups"
         onCancel={() => setConfirmation(undefined)} onConfirm={confirm}>
