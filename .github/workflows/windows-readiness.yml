@@ -33,6 +33,7 @@ jobs:
         run: |
           npm ci
           npm test
+          npm run build
           rustup target add x86_64-pc-windows-msvc
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
           npm run tauri -- build --ci --no-sign --target x86_64-pc-windows-msvc --bundles nsis -- --locked

@@ -10,6 +10,7 @@ On an x64 Windows build machine, install the stable Rust MSVC toolchain, Microso
 rustup target add x86_64-pc-windows-msvc
 npm ci
 npm test
+npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis
 ```
