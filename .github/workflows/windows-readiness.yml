@@ -88,10 +88,43 @@ jobs:
           $current = $installers[0].FullName
           ./tests/verify-windows-package.ps1 -PreviousInstaller $previous -CurrentInstaller $current
           "installer=$current" >> $env:GITHUB_OUTPUT
+      - name: Record preinstalled WebView2 launch coverage
+        if: steps.verify-installer.outputs.preinstalled_webview2 == 'true'
+        shell: pwsh
+        run: Add-Content $env:GITHUB_STEP_SUMMARY 'Launch and shutdown passed on a runner with WebView2 already installed.'
+      - name: Record restricted-network launch coverage
+        if: steps.verify-installer.outputs.restricted_network == 'true'
+        shell: pwsh
+        run: Add-Content $env:GITHUB_STEP_SUMMARY 'Launch and shutdown passed with process-scoped outbound Windows Firewall blocks.'
       - name: Upload the verified Windows installer
+        id: installer-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: NoteHelena-Windows-Installer
           path: ${{ steps.verify-installer.outputs.installer }}
           retention-days: 14
           if-no-files-found: error
+      - name: Download the uploaded installer
+        id: downloaded-installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.installer-artifact.outputs.artifact-id }}
+          path: ${{ runner.temp }}/notehelena-verified-download
+      - name: Verify the downloaded installer bytes
+        shell: pwsh
+        env:
+          VERIFIED_INSTALLER: ${{ steps.verify-installer.outputs.installer }}
+          VERIFIED_DOWNLOAD: ${{ steps.downloaded-installer.outputs.download-path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = Get-Item -LiteralPath $env:VERIFIED_INSTALLER
+          $files = @(Get-ChildItem -LiteralPath $env:VERIFIED_DOWNLOAD -File -Recurse -Force)
+          if ($files.Count -ne 1 -or $files[0].Name -cne $expected.Name) {
+            throw 'The artifact must contain only the verified 0.1.1 installer.'
+          }
+          $expectedHash = (Get-FileHash -LiteralPath $expected.FullName -Algorithm SHA256).Hash
+          $downloadedHash = (Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash
+          if ($downloadedHash -ne $expectedHash) {
+            throw 'The downloaded installer SHA-256 differs from the verified local installer.'
+          }
+          Add-Content $env:GITHUB_STEP_SUMMARY "Downloaded installer: $($expected.Name). SHA-256: $expectedHash."
