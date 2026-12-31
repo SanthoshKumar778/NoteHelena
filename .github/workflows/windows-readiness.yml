@@ -72,9 +72,26 @@ jobs:
             Pop-Location
           }
       - name: Verify install, upgrade, uninstallation, and restart
+        id: verify-installer
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $packages = Join-Path $env:GITHUB_WORKSPACE 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis'
+          if (!(Test-Path -LiteralPath $packages -PathType Container)) {
+            throw "The NSIS output directory is missing: $packages"
+          }
+          $installers = @(Get-ChildItem -LiteralPath $packages -File -Filter '*0.1.1*setup.exe')
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one NoteHelena 0.1.1 NSIS installer (*0.1.1*setup.exe) in $packages. Found $($installers.Count)."
+          }
           $previous = (Get-ChildItem $packages -Filter '*0.1.0*setup.exe').FullName
-          $current = (Get-ChildItem $packages -Filter '*0.1.1*setup.exe').FullName
+          $current = $installers[0].FullName
           ./tests/verify-windows-package.ps1 -PreviousInstaller $previous -CurrentInstaller $current
+          "installer=$current" >> $env:GITHUB_OUTPUT
+      - name: Upload the verified Windows installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NoteHelena-Windows-Installer
+          path: ${{ steps.verify-installer.outputs.installer }}
+          retention-days: 14
+          if-no-files-found: error
