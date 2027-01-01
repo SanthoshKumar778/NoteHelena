@@ -1,26 +1,32 @@
 @layer components {
-  .helen-launcher[aria-expanded="true"] {
-    background: #f2cdac18;
-    color: var(--chrome-text);
+  .helen-assistant {
+    --helen-width: clamp(4rem, 7.25vw, 7.25rem);
+    --helen-inset: clamp(0.75rem, 2.35vw, 2.5rem);
+    position: absolute;
+    inset: calc(100% + 0.8rem) var(--helen-inset) auto auto;
+    width: var(--helen-width);
+    pointer-events: none;
   }
 
+  .helen-launcher {
+    display: block;
+    width: 100%;
+    border-radius: 0.75rem;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .helen-launcher:hover { filter: brightness(1.12); }
+
   .helen-stage {
-    position: fixed;
-    inset: auto clamp(0.8rem, 5vw, 5rem) clamp(1rem, 5vh, 3.75rem) auto;
-    width: min(calc(100% - 1.6rem), 50rem);
-    display: flex;
-    align-items: flex-end;
-    justify-content: flex-end;
-    isolation: isolate;
-    pointer-events: none;
+    position: absolute;
+    inset: 0.85rem calc(100% + 0.55rem) auto auto;
+    width: min(26rem, calc(100vw - var(--helen-width) - var(--helen-inset) - 1.3rem));
   }
 
   .helen-dialogue {
     position: relative;
-    width: min(100%, 30rem);
-    min-width: 0;
-    margin-block-end: 1rem;
-    padding: clamp(1rem, 2.4vw, 1.5rem);
+    padding: clamp(0.85rem, 1.2vw, 1.2rem);
     border: 1px solid #99644675;
     border-radius: 1.25rem;
     color: var(--chrome-text);
@@ -32,7 +38,7 @@
   .helen-dialogue::after {
     content: "";
     position: absolute;
-    inset: auto -0.46rem 2.9rem auto;
+    inset: 2.6rem -0.46rem auto auto;
     width: 0.85rem;
     height: 0.85rem;
     border-top: 1px solid #99644675;
@@ -65,7 +71,7 @@
 
   .helen-copy h2 {
     font-family: var(--font-display);
-    font-size: clamp(2rem, 3.2vw, 2.95rem);
+    font-size: clamp(1.6rem, 2.5vw, 2.5rem);
     line-height: 0.98;
     margin-bottom: 0.6rem;
   }
@@ -103,29 +109,13 @@
   }
 
   .helen-portrait {
-    flex: none;
-    width: min(22vw, 18.75rem, 37dvh);
-    aspect-ratio: 1159 / 1356;
-    margin-inline-start: -0.55rem;
-    object-fit: contain;
-    filter: drop-shadow(0 1.15rem 1.45rem #140905ae);
-    transform-origin: 50% 100%;
+    display: block;
+    width: 100%;
+    aspect-ratio: 620 / 725;
+    filter: drop-shadow(0 0.45rem 0.55rem #170c0780);
+    transform-origin: 52% 100%;
     animation: helen-idle 4.6s ease-in-out infinite;
-    mask-image: linear-gradient(#000 92%, transparent 100%);
-  }
-
-  @media (max-width: 43rem) {
-    .helen-launcher span { display: none; }
-    .helen-stage { width: min(calc(100% - 1.6rem), 30rem); }
-    .helen-dialogue { margin: 0; }
-    .helen-dialogue::after { display: none; }
-    .helen-portrait {
-      position: absolute;
-      z-index: -1;
-      inset: auto 0.4rem calc(100% - 0.55rem) auto;
-      width: min(26vw, 9.75rem, 26dvh);
-      margin: 0;
-    }
+    mask-image: linear-gradient(#000 87%, transparent 100%);
   }
 
   @media (max-height: 29rem) {

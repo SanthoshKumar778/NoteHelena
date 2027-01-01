@@ -3,7 +3,7 @@ import { AlignLeft, ChevronLeft, ChevronRight, Grid2X2, Moon, Sun } from "lucide
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Tooltip } from "../components/controls";
 import { useNavigationDensity, type Theme } from "../lib/preferences";
-import { AmbientSmoke } from "./AmbientSmoke";
+import { AmbientEffects } from "./AmbientEffects";
 import { HelenAssistant } from "./HelenAssistant";
 import { TopNavigation } from "./TopNavigation";
 import type { PageId } from "./navigation";
@@ -55,8 +55,7 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
         event.preventDefault();
         scroller.current?.focus();
       }}>Skip to workspace</a>
-      <div className="ambient-fog" aria-hidden="true"><span /><span /><span /></div>
-      <AmbientSmoke />
+      <AmbientEffects />
       <header className="app-chrome relative z-20 shrink-0">
         <div className="chrome-layout">
           <TopNavigation page={page.id} compact={compact} />
@@ -72,10 +71,10 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
                 <ThemeIcon size={17} aria-hidden="true" />
               </Button>
             </Tooltip>
-            <HelenAssistant />
           </div>
           {desktop && <WindowControls />}
         </div>
+        <HelenAssistant />
       </header>
       <main ref={scroller} id="workspace-main" tabIndex={-1} aria-label={page.title} className="workspace-main @container relative min-h-0 min-w-0 flex-1 overflow-y-auto" {...edgeHandlers}>
         <div className="workbench">{children}</div>

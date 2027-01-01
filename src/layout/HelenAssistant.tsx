@@ -1,4 +1,4 @@
-import { BookOpen, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/controls";
 
@@ -42,20 +42,18 @@ export function HelenAssistant() {
   }
 
   return (
-    <>
-      <Button
+    <div className="helen-assistant">
+      <button
         ref={launcher}
-        variant="chrome"
+        type="button"
         className="helen-launcher"
         aria-label="Helen"
         aria-controls="helen-assistant"
         aria-expanded={open}
-        title="Helen workspace guide"
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen((visible) => !visible)}
       >
-        <BookOpen size={17} aria-hidden="true" />
-        <span>Helen</span>
-      </Button>
+        <img className="helen-portrait" src="/media/helen.webp" alt="" draggable={false} />
+      </button>
       <aside
         id="helen-assistant"
         className="helen-stage"
@@ -89,8 +87,7 @@ export function HelenAssistant() {
             ))}
           </div>
         </section>
-        {open && <img className="helen-portrait" src="/media/helen.webp" alt="" draggable={false} />}
       </aside>
-    </>
+    </div>
   );
 }
