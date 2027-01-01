@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Tooltip } from "../components/controls";
 import { useNavigationDensity, type Theme } from "../lib/preferences";
 import { AmbientSmoke } from "./AmbientSmoke";
+import { HelenAssistant } from "./HelenAssistant";
 import { TopNavigation } from "./TopNavigation";
 import type { PageId } from "./navigation";
 import { useEdgeNavigation } from "./useEdgeNavigation";
@@ -71,6 +72,7 @@ export function AppShell({ page, theme, setTheme, children }: Props) {
                 <ThemeIcon size={17} aria-hidden="true" />
               </Button>
             </Tooltip>
+            <HelenAssistant />
           </div>
           {desktop && <WindowControls />}
         </div>
