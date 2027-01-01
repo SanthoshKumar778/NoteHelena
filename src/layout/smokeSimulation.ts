@@ -1,4 +1,17 @@
+import type { AmbientEffect } from "./ambientCycle";
+
 export type SmokePoint = { x: number; y: number };
+type Channels = readonly [number, number, number];
+type SmokePalette = { fogColor: string; shade: Channels; variation: Channels; highlight: Channels };
+
+export const smokePalettes: Record<AmbientEffect, SmokePalette> = {
+  maple: { fogColor: "#ba7746", shade: [180, 117, 75], variation: [39, 35, 29], highlight: [12, 12, 10] },
+  snow: { fogColor: "#9eb8d0", shade: [111, 137, 165], variation: [46, 46, 47], highlight: [25, 25, 26] },
+  cherry: { fogColor: "#d89cb2", shade: [152, 92, 115], variation: [51, 36, 40], highlight: [23, 19, 23] },
+  bellflower: { fogColor: "#a989cf", shade: [112, 83, 159], variation: [43, 33, 49], highlight: [23, 22, 24] },
+  "blue-flower": { fogColor: "#779ff0", shade: [63, 101, 181], variation: [44, 43, 48], highlight: [24, 28, 20] },
+  firefly: { fogColor: "#dea655", shade: [171, 119, 44], variation: [47, 39, 32], highlight: [17, 16, 14] },
+};
 
 const emitterPositions = [0.06, 0.19, 0.32, 0.5, 0.65, 0.8, 0.96];
 const repulsionRadius = 29;
@@ -11,7 +24,7 @@ export function createSmokeSimulation(context: CanvasRenderingContext2D, width: 
   const fadeByRow = Float32Array.from({ length: height }, (_, y) => 124 * Math.pow(y / height, 0.9));
   const sourceDepth = Math.max(2, Math.round(height * 0.22));
 
-  return function step(time: number, cursor: SmokePoint | null) {
+  return function step(time: number, cursor: SmokePoint | null, { shade, variation, highlight }: SmokePalette) {
     sourceByColumn.fill(0);
     for (const position of emitterPositions) {
       const center = width * position + Math.sin(time * 0.94 + position * 24) * 11;
@@ -62,12 +75,12 @@ export function createSmokeSimulation(context: CanvasRenderingContext2D, width: 
 
         const index = y * width + x;
         nextDensity[index] = value;
-        const warmth = 0.5 + 0.5 * Math.sin(x * 0.014 - time * 0.5 + y * 0.04);
+        const tint = 0.5 + 0.5 * Math.sin(x * 0.014 - time * 0.5 + y * 0.04);
         const brightness = Math.min(1, value * 1.9);
         const pixel = index * 4;
-        pixels.data[pixel] = 180 + 39 * warmth + 12 * brightness;
-        pixels.data[pixel + 1] = 117 + 35 * warmth + 12 * brightness;
-        pixels.data[pixel + 2] = 75 + 29 * warmth + 10 * brightness;
+        pixels.data[pixel] = shade[0] + variation[0] * tint + highlight[0] * brightness;
+        pixels.data[pixel + 1] = shade[1] + variation[1] * tint + highlight[1] * brightness;
+        pixels.data[pixel + 2] = shade[2] + variation[2] * tint + highlight[2] * brightness;
         pixels.data[pixel + 3] = fadeByRow[y] * (1 - Math.exp(-value * 2));
       }
     }

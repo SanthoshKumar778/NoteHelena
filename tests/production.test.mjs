@@ -2,14 +2,31 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { ambientMixAt } from "../src/layout/ambientCycle.ts";
+import { ambientMixAt, ambientScheduleAt } from "../src/layout/ambientCycle.ts";
 
-test("smoke and maple leaves hold and crossfade on a four-minute loop", () => {
-  for (const [second, leaves] of [
+test("smoke and the falling effect hold and crossfade on a four-minute loop", () => {
+  for (const [second, falling] of [
     [0, 0], [59, 0], [60, 0], [75, 0.25], [90, 0.5], [105, 0.75], [120, 1],
     [150, 1], [180, 1], [195, 0.75], [210, 0.5], [225, 0.25], [240, 0], [330, 0.5],
   ]) {
-    assert.deepEqual(ambientMixAt(second * 1000), { smoke: 1 - leaves, leaves }, `at ${second}s`);
+    assert.deepEqual(ambientMixAt(second * 1000), { smoke: 1 - falling, falling }, `at ${second}s`);
+  }
+});
+
+test("the hourly effect schedule repeats from 01:00 IST and crosses midnight on the UTC half hour", () => {
+  const start = Date.parse("2026-12-31T19:30:00Z"); // January 1, 01:00 IST.
+  const hour = 3_600_000;
+  const sequence = ["maple", "snow", "cherry", "bellflower", "blue-flower", "firefly"];
+  assert.equal(ambientScheduleAt(start - 1).effect, "firefly");
+  for (let slot = 0; slot <= 24; slot++) {
+    const time = start + slot * hour;
+    const effect = sequence[slot % sequence.length];
+    assert.deepEqual(ambientScheduleAt(time), { effect, smoke: 1, falling: 0 });
+    assert.deepEqual(ambientScheduleAt(time + 120_000), { effect, smoke: 0, falling: 1 });
+    assert.deepEqual(ambientScheduleAt(time + 240_000), { effect, smoke: 1, falling: 0 });
+    const finalFrame = ambientScheduleAt(time + hour - 1);
+    assert.equal(finalFrame.effect, effect);
+    assert.ok(finalFrame.falling < 0.001);
   }
 });
 

@@ -1,26 +1,26 @@
 import { useEffect, useRef } from "react";
-import { ambientMixAt } from "./ambientCycle";
-import { createMapleLeaves } from "./mapleLeaves";
-import { createSmokeSimulation, type SmokePoint } from "./smokeSimulation";
+import { ambientScheduleAt } from "./ambientCycle";
+import { createFallingEffects } from "./fallingEffects";
+import { createSmokeSimulation, smokePalettes, type SmokePoint } from "./smokeSimulation";
 
 const frameInterval = 1000 / 36;
 
 export function AmbientEffects() {
   const layerRef = useRef<HTMLDivElement>(null);
   const smokeRef = useRef<HTMLCanvasElement>(null);
-  const mapleRef = useRef<HTMLCanvasElement>(null);
+  const fallingRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const layer = layerRef.current;
     const smokeCanvas = smokeRef.current;
-    const mapleCanvas = mapleRef.current;
+    const fallingCanvas = fallingRef.current;
     const smokeContext = smokeCanvas?.getContext("2d");
-    const mapleContext = mapleCanvas?.getContext("2d");
-    if (!layer || !smokeCanvas || !mapleCanvas || !smokeContext || !mapleContext) return;
+    const fallingContext = fallingCanvas?.getContext("2d");
+    if (!layer || !smokeCanvas || !fallingCanvas || !smokeContext || !fallingContext) return;
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const header = layer.parentElement?.querySelector("header");
-    const drawMaples = createMapleLeaves(mapleContext);
+    const drawFalling = createFallingEffects(fallingContext);
     let cursor: SmokePoint | null = null;
     let smokeBounds = smokeCanvas.getBoundingClientRect();
     let sceneBounds = layer.getBoundingClientRect();
@@ -29,9 +29,7 @@ export function AmbientEffects() {
     let smokeTime = 0;
     let frame = 0;
     let lastFrame = 0;
-    let runStart = 0;
-    let elapsedBeforePause = 0;
-    let lastSmokeOpacity = 1;
+    let previousSchedule: ReturnType<typeof ambientScheduleAt> | undefined;
 
     const resize = () => {
       sceneBounds = layer.getBoundingClientRect();
@@ -40,10 +38,10 @@ export function AmbientEffects() {
       if (!sceneBounds.width || !sceneBounds.height) return;
 
       const scale = Math.min(1, 1600 / sceneBounds.width, 1000 / sceneBounds.height);
-      const leafWidth = Math.max(1, Math.round(sceneBounds.width * scale));
-      const leafHeight = Math.max(1, Math.round(sceneBounds.height * scale));
-      if (mapleCanvas.width !== leafWidth) mapleCanvas.width = leafWidth;
-      if (mapleCanvas.height !== leafHeight) mapleCanvas.height = leafHeight;
+      const fallingWidth = Math.max(1, Math.round(sceneBounds.width * scale));
+      const fallingHeight = Math.max(1, Math.round(sceneBounds.height * scale));
+      if (fallingCanvas.width !== fallingWidth) fallingCanvas.width = fallingWidth;
+      if (fallingCanvas.height !== fallingHeight) fallingCanvas.height = fallingHeight;
 
       if (!smokeBounds.width || !smokeBounds.height) return;
       const cellSize = Math.max(5, smokeBounds.width / 320, smokeBounds.height / 64);
@@ -55,40 +53,46 @@ export function AmbientEffects() {
       stepSmoke = createSmokeSimulation(smokeContext, columns, rows);
     };
 
+    const syncSchedule = () => {
+      const schedule = ambientScheduleAt(Date.now());
+      if (schedule.effect !== previousSchedule?.effect) {
+        layer.style.setProperty("--fog-color", smokePalettes[schedule.effect].fogColor);
+      }
+      if (schedule.smoke !== previousSchedule?.smoke) {
+        layer.style.setProperty("--smoke-opacity", String(schedule.smoke));
+        layer.style.setProperty("--fall-opacity", String(schedule.falling));
+        layer.style.setProperty("--fog-play-state", schedule.smoke > 0 ? "running" : "paused");
+      }
+      previousSchedule = schedule;
+      return schedule;
+    };
+
     const animate = (now: number) => {
       frame = requestAnimationFrame(animate);
       if (now - lastFrame < frameInterval) return;
       lastFrame = now - ((now - lastFrame) % frameInterval);
-      const elapsed = elapsedBeforePause + now - runStart;
-      const mix = ambientMixAt(elapsed);
-      if (mix.smoke !== lastSmokeOpacity) {
-        layer.style.setProperty("--smoke-opacity", String(mix.smoke));
-        layer.style.setProperty("--leaf-opacity", String(mix.leaves));
-        layer.style.setProperty("--fog-play-state", mix.smoke > 0 ? "running" : "paused");
-        lastSmokeOpacity = mix.smoke;
-      }
+      const schedule = syncSchedule();
 
-      if (mix.smoke > 0 && stepSmoke) {
+      if (schedule.smoke > 0 && stepSmoke) {
         smokeTime += frameInterval / 1000;
         const position = cursor && smokeBounds.width && smokeBounds.height ? {
           x: (cursor.x - smokeBounds.left) * smokeCanvas.width / smokeBounds.width,
           y: (cursor.y - smokeBounds.top) * smokeCanvas.height / smokeBounds.height,
         } : null;
-        stepSmoke(smokeTime, position);
+        stepSmoke(smokeTime, position, smokePalettes[schedule.effect]);
       }
-      if (mix.leaves > 0) drawMaples(elapsed / 1000, sceneBounds.width, sceneBounds.height, headerHeight);
+      if (schedule.falling > 0) {
+        drawFalling(schedule.effect, now / 1000, sceneBounds.width, sceneBounds.height, headerHeight);
+      }
     };
 
     function updateAnimation() {
-      const now = performance.now();
-      if (frame) {
-        elapsedBeforePause += now - runStart;
-        cancelAnimationFrame(frame);
-        frame = 0;
-      }
+      cancelAnimationFrame(frame);
+      frame = 0;
+      syncSchedule();
       if (motion.matches || document.hidden) return;
       resize();
-      runStart = lastFrame = now;
+      lastFrame = performance.now();
       frame = requestAnimationFrame(animate);
     }
 
@@ -127,7 +131,7 @@ export function AmbientEffects() {
     <div ref={layerRef} className="ambient-effects" aria-hidden="true">
       <div className="ambient-fog"><span /><span /><span /></div>
       <canvas ref={smokeRef} className="ambient-smoke" />
-      <canvas ref={mapleRef} className="ambient-maple" />
+      <canvas ref={fallingRef} className="ambient-falling" />
     </div>
   );
 }
